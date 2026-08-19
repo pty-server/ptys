@@ -4,7 +4,11 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PtySession } from "../src/server/session.ts";
+import { registerTypeScriptResolution } from "./helpers.mjs";
+
+registerTypeScriptResolution();
+
+const { PtySession } = await import("../src/server/session.ts");
 
 test("PtySession snapshots truecolor output with Unicode 11 width rules", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "ptys-unicode-truecolor-"));

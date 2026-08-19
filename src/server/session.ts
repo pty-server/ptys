@@ -5,6 +5,7 @@ import { spawn, type IPty } from "node-pty";
 import type { Terminal as TerminalType } from "@xterm/headless";
 import type { SerializeAddon as SerializeAddonType } from "@xterm/addon-serialize";
 import type { Session as SessionWire } from "@pty-server/protocol";
+import { MouseEncodingModes } from "./mouse-encoding.js";
 
 const require = createRequire(import.meta.url);
 const { Terminal } = require("@xterm/headless") as { Terminal: typeof TerminalType };
@@ -74,6 +75,7 @@ export class PtySession implements Session {
 
   private readonly term: TerminalType;
   private readonly serialize: SerializeAddonType;
+  private readonly mouseEncoding: MouseEncodingModes;
   private sequence = 0;
   private readonly dataCallbacks = new Set<(chunk: string, seq: number) => void>();
   private readonly exitCallbacks = new Set<(event: { code: number; signal?: number; at: number }) => void>();
@@ -116,6 +118,7 @@ export class PtySession implements Session {
     this.term.loadAddon(this.serialize);
     this.term.loadAddon(new Unicode11Addon());
     this.term.unicode.activeVersion = "11";
+    this.mouseEncoding = new MouseEncodingModes(this.term);
     this.term.onTitleChange((title) => {
       for (const callback of this.titleCallbacks) callback(title);
     });
@@ -187,7 +190,7 @@ export class PtySession implements Session {
         const body = this.serialize.serialize({ scrollback: 0 });
         const buf = this.term.buffer.active;
         const cup = `\x1b[${buf.cursorY + 1};${buf.cursorX + 1}H`;
-        resolve(body + cup);
+        resolve(this.mouseEncoding.serialize() + body + cup);
       });
     });
   }
