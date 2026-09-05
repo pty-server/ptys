@@ -33,7 +33,10 @@ export function createAttachUpgradeHandler(
       if (match === null) {
         throw new UpgradeRejection(404, "not found");
       }
-      const sessionId = decodeURIComponent(match[1]);
+      const sessionId = decodePathSegment(match[1]);
+      if (sessionId === undefined) {
+        throw new UpgradeRejection(404, "not found");
+      }
       const session = sessionManager.get(sessionId);
       if (session === undefined) {
         throw new UpgradeRejection(404, "session not found");
@@ -45,7 +48,17 @@ export function createAttachUpgradeHandler(
   );
 }
 
+function decodePathSegment(segment: string): string | undefined {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return undefined;
+  }
+}
+
 function attachClient(ws: WebSocket, session: Session, params: URLSearchParams, registry: AttachRegistry): void {
+  ws.on("error", () => {});
+
   const readonly = isTruthyFlag(params.get("readonly"));
   const lossy = isTruthyFlag(params.get("lossy"));
   const cols = parsePositiveInt(params.get("cols"));
