@@ -250,12 +250,13 @@ function forwardChunk(entry: ClientEntry, session: Session, chunk: string): void
   const eligible = entry.readonly || entry.lossy;
   const previousState = entry.bpState;
   const decision = decideForward(previousState, ws.bufferedAmount, eligible);
+  if (decision.action === "kill") {
+    killSlow(entry);
+    return;
+  }
   entry.bpState = decision.nextState;
 
   switch (decision.action) {
-    case "kill":
-      killSlow(entry);
-      return;
     case "drop":
       if (previousState === "live" && decision.nextState === "coalescing") {
         pushCoalescedSnapshot(entry, session);

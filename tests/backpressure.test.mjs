@@ -174,3 +174,49 @@ test(
     ws.close();
   },
 );
+
+test(
+  "a plain read-write client that stops reading is told it is too slow and closed",
+  { timeout: 40000 },
+  async () => {
+    const session = await apiFetch("/v1/sessions", {
+      method: "POST",
+      body: { workspaceId, cmd: "yes", args: ["x".repeat(400)], env: {}, cols: 80, rows: 24 },
+    });
+
+    const ws = new WebSocket(toWsUrl(session.id));
+    ws.binaryType = "nodebuffer";
+    const messages = [];
+    let closed = false;
+    ws.on("message", (data, isBinary) => {
+      if (isBinary) return;
+      try {
+        messages.push(JSON.parse(data.toString()));
+      } catch {
+      }
+    });
+    ws.on("close", () => {
+      closed = true;
+    });
+
+    await new Promise((resolve, reject) => {
+      ws.once("open", resolve);
+      ws.once("error", reject);
+    });
+    await waitFor(() => (messages.find((m) => m.t === "ready") ? true : undefined), 5000);
+
+    const socket = ws._socket;
+    socket.pause();
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    socket.resume();
+
+    await waitFor(() => (messages.find((m) => m.t === "error") ? true : undefined), 10000);
+    await waitFor(() => (closed ? true : undefined), 10000);
+
+    const error = messages.find((m) => m.t === "error");
+    assert.equal(error.reason, "client too slow");
+
+    const listed = await apiFetch(`/v1/sessions/${session.id}`);
+    assert.equal(listed.id, session.id, "the session outlives the client it kicked");
+  },
+);
