@@ -1,8 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isolatedHome, runCli as runPtysCli } from "./helpers.mjs";
+import { isolatedHome, registerTypeScriptResolution, runCli as runPtysCli } from "./helpers.mjs";
+
+registerTypeScriptResolution();
+
+const { sendRequest } = await import("../src/cli/http.ts");
 
 const projectRoot = fileURLToPath(new URL("..", import.meta.url));
 const cliPath = join(projectRoot, "dist", "cli.js");
@@ -63,4 +68,51 @@ test("--insecure lifts the refusal", async () => {
 test("PTYS_INSECURE=1 lifts the refusal", async () => {
   const result = await runCli(["list", "--server", REMOTE], { PTYS_INSECURE: "1" });
   assert.doesNotMatch(result.stderr, REFUSAL);
+});
+
+async function listenOn(host) {
+  const server = createServer((request, response) => {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ host: request.headers.host, path: request.url }));
+  });
+  try {
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, host, () => {
+        server.off("error", reject);
+        resolve();
+      });
+    });
+  } catch {
+    return undefined;
+  }
+  return {
+    port: server.address().port,
+    close: () => new Promise((resolve) => server.close(resolve)),
+  };
+}
+
+test("an IPv6 literal address is dialled as an address, not looked up as a name", async (t) => {
+  const server = await listenOn("::1");
+  if (server === undefined) {
+    t.skip("no IPv6 loopback on this machine");
+    return;
+  }
+  t.after(() => server.close());
+
+  const response = await sendRequest({ baseUrl: `http://[::1]:${server.port}` }, "/v1/info");
+
+  assert.equal(response.status, 200);
+  assert.equal(JSON.parse(response.body).host, `[::1]:${server.port}`, "the Host header keeps the brackets");
+});
+
+test("an IPv4 address and a hostname still reach the server unchanged", async (t) => {
+  const server = await listenOn("127.0.0.1");
+  t.after(() => server.close());
+
+  for (const authority of [`127.0.0.1:${server.port}`, `localhost:${server.port}`]) {
+    const response = await sendRequest({ baseUrl: `http://${authority}` }, "/v1/info");
+    assert.equal(response.status, 200, authority);
+    assert.equal(JSON.parse(response.body).host, authority);
+  }
 });

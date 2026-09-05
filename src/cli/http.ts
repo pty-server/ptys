@@ -25,7 +25,7 @@ export function sendRequest(target: ServerTarget, path: string, init: HttpReques
   const options: RequestOptions = target.socketPath === undefined
     ? {
       protocol: url.protocol,
-      hostname: url.hostname,
+      hostname: unbracketHost(url.hostname),
       port: url.port,
       path: `${url.pathname}${url.search}`,
       method: init.method ?? "GET",
@@ -59,6 +59,10 @@ export function sendRequest(target: ServerTarget, path: string, init: HttpReques
     }
     request.end();
   });
+}
+
+function unbracketHost(hostname: string): string {
+  return hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname;
 }
 
 export function parseEndpoint(value: string): ServerTarget & { path: string } {
