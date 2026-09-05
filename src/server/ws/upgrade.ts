@@ -3,6 +3,7 @@ import type { Socket } from "node:net";
 import { WebSocketServer, type WebSocket } from "ws";
 import { SUBPROTOCOL_PREFIX, extractBearerToken, extractSubprotocolToken, verifyToken } from "../auth.js";
 import { OriginAllowlist } from "../origin-allowlist.js";
+import { parseRequestUrl } from "../request-url.js";
 
 export interface WebSocketUpgradeOptions {
   token?: string;
@@ -47,7 +48,12 @@ export function createWebSocketUpgrade<T>(
       return;
     }
 
-    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    const url = parseRequestUrl(request.url);
+    if (url === undefined) {
+      rejectUpgrade(socket, 400, "bad request");
+      return;
+    }
+
     let target: T;
     try {
       target = route(url);

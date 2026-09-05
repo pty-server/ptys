@@ -1,4 +1,5 @@
 import { request as httpRequest } from "node:http";
+import { connect } from "node:net";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
@@ -116,4 +117,43 @@ test("a listed session identifies its process, and stops claiming one once it ex
   assert.ok(Number.isInteger(finished.pid) && finished.pid > 0, "pid stays meaningful as history");
   assert.equal(finished.cwd, realpathSync(process.cwd()));
   assert.equal(finished.process, undefined, "there is no foreground process once the session has exited");
+});
+
+function rawRequest(port, requestLine, headers = "Connection: close\r\n") {
+  return new Promise((resolve, reject) => {
+    const socket = connect(port, "127.0.0.1", () => {
+      socket.write(`${requestLine}\r\nHost: 127.0.0.1:${port}\r\n${headers}\r\n`);
+    });
+    let received = "";
+    socket.setEncoding("utf8");
+    socket.on("data", (chunk) => { received += chunk; });
+    socket.on("error", reject);
+    socket.on("close", () => resolve(received));
+  });
+}
+
+test("a request target that is not a URL is refused without taking the server down", async (t) => {
+  const port = pickPort();
+  const token = "routing-malformed-token";
+  const handle = startPtysProcess(t, cliPath, ["server", "--listen", `127.0.0.1:${port}`, "--token", token], {
+    home: isolatedHome("ptys-routing-home-"),
+  });
+  await waitForListening(handle);
+
+  const upgradeHeaders = "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n";
+
+  for (const target of ["//", "//@", "/\\"]) {
+    const anonymous = await rawRequest(port, `GET ${target} HTTP/1.1`);
+    assert.match(anonymous, /^HTTP\/1\.1 400 /, `plain ${target}`);
+    assert.match(anonymous, /invalid request target/);
+
+    const anonymousUpgrade = await rawRequest(port, `GET ${target} HTTP/1.1`, upgradeHeaders);
+    assert.match(anonymousUpgrade, /^HTTP\/1\.1 401 /, `upgrade ${target}`);
+
+    const authenticatedUpgrade = await rawRequest(port, `GET ${target} HTTP/1.1`, `Authorization: Bearer ${token}\r\n${upgradeHeaders}`);
+    assert.match(authenticatedUpgrade, /^HTTP\/1\.1 400 /, `upgrade authenticated ${target}`);
+  }
+
+  const alive = await call(port, "GET", "/v1/info", token);
+  assert.equal(alive.status, 200);
 });

@@ -19,6 +19,7 @@ import { DEFAULT_INSTANCE } from "../paths.js";
 import { activeSpawnHelperPath, ensureExecutable } from "../spawn-helper.js";
 import { resolveDefaultShell } from "./default-shell.js";
 import { OriginAllowlist } from "./origin-allowlist.js";
+import { parseRequestUrl } from "./request-url.js";
 import { closeHttpServer } from "./close-http-server.js";
 
 export type { ListenAddress };
@@ -126,8 +127,8 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
     });
     const eventsUpgrade = createEventsUpgradeHandler(eventHub, { token: listenerToken, origins });
     listener.on("upgrade", (request, socket, head) => {
-      const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
-      if (pathname === EVENTS_PATH) eventsUpgrade(request, socket as Socket, head);
+      const url = parseRequestUrl(request.url);
+      if (url?.pathname === EVENTS_PATH) eventsUpgrade(request, socket as Socket, head);
       else attachUpgrade(request, socket as Socket, head);
     });
     return listener;

@@ -6,6 +6,7 @@ import { EVENTS_PATH, type EventHub } from "../event-hub.js";
 import type { ExecRunner } from "../exec.js";
 import type { ListenerManager, PublicListenerFactory } from "../listener-manager.js";
 import type { OriginAllowlist } from "../origin-allowlist.js";
+import { parseRequestUrl } from "../request-url.js";
 import type { ListenAddress } from "../server-options.js";
 import type { SessionManager } from "../session-manager.js";
 import type { WorkspaceManager } from "../workspace-manager.js";
@@ -63,6 +64,10 @@ export function createRequestHandler(services: ServerServices, listener: Listene
   return (request: IncomingMessage, response: ServerResponse): void => {
     try {
       const context = createRequestContext(request, response);
+      if (context === undefined) {
+        sendError(response, 400, "invalid request target");
+        return;
+      }
       if (context.pathname.startsWith("/v1/")) {
         for (const guard of guards) {
           if (guard(context)) return;
@@ -151,8 +156,9 @@ function createRouter(services: ServerServices, listener: ListenerConfig): HttpR
   return router;
 }
 
-function createRequestContext(request: IncomingMessage, response: ServerResponse): RequestContext {
-  const url = new URL(request.url ?? "/", "http://127.0.0.1");
+function createRequestContext(request: IncomingMessage, response: ServerResponse): RequestContext | undefined {
+  const url = parseRequestUrl(request.url);
+  if (url === undefined) return undefined;
   return {
     request,
     response,
