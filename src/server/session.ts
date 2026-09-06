@@ -1,10 +1,10 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { spawn, type IPty } from "node-pty";
 import type { Terminal as TerminalType } from "@xterm/headless";
 import type { SerializeAddon as SerializeAddonType } from "@xterm/addon-serialize";
 import type { Session as SessionWire } from "@pty-server/protocol";
+import { verifyToken } from "./auth.js";
 import { MouseEncodingModes } from "./mouse-encoding.js";
 
 const require = createRequire(import.meta.url);
@@ -170,10 +170,7 @@ export class PtySession implements Session {
   }
 
   verifyEventToken(token: string | undefined): boolean {
-    if (token === undefined || token.length === 0 || this.eventToken === undefined) return false;
-    const presented = createHash("sha256").update(token).digest();
-    const actual = createHash("sha256").update(this.eventToken).digest();
-    return timingSafeEqual(presented, actual);
+    return this.eventToken !== undefined && verifyToken(token, this.eventToken);
   }
 
   get currentSeq(): number {

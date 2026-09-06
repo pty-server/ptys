@@ -306,10 +306,10 @@ components:
         - type
         - data
       properties:
-        type:
+        type: &a6
           minLength: 1
           type: string
-        data: {}
+        data: &a7 {}
     PublishEventRequest:
       $id: PublishEventRequest
       additionalProperties: true
@@ -318,10 +318,8 @@ components:
         - type
         - data
       properties:
-        type:
-          minLength: 1
-          type: string
-        data: {}
+        type: *a6
+        data: *a7
         request:
           type: boolean
         timeoutSeconds:
@@ -364,7 +362,7 @@ paths:
         - Server
       operationId: getServerInfo
       summary: Get server metadata
-      security: &a6
+      security: &a8
         - bearerAuth: []
       responses:
         "200":
@@ -461,7 +459,7 @@ paths:
         - Origins
       operationId: listAllowedOrigins
       summary: List allowed browser origins
-      security: *a6
+      security: *a8
       responses:
         "200":
           description: Allowed origins
@@ -487,7 +485,7 @@ paths:
       operationId: allowOrigin
       summary: Allow a browser origin immediately
       description: Changes are in-memory only and are lost when the server stops.
-      security: *a6
+      security: *a8
       requestBody:
         required: true
         content:
@@ -531,7 +529,7 @@ paths:
       operationId: removeOrigin
       summary: Remove a browser origin immediately
       description: Changes are in-memory only and are lost when the server stops.
-      security: *a6
+      security: *a8
       parameters:
         - name: origin
           in: query
@@ -575,7 +573,7 @@ paths:
         - Directories
       operationId: listDirectories
       summary: List accessible directories
-      security: *a6
+      security: *a8
       parameters:
         - name: path
           in: query
@@ -626,7 +624,7 @@ paths:
         - Workspaces
       operationId: listWorkspaces
       summary: List workspaces
-      security: *a6
+      security: *a8
       responses:
         "200":
           description: Workspaces
@@ -653,7 +651,7 @@ paths:
         - Workspaces
       operationId: createWorkspace
       summary: Create or retrieve a workspace for a local path
-      security: *a6
+      security: *a8
       requestBody:
         required: true
         content:
@@ -691,7 +689,7 @@ paths:
         - Sessions
       operationId: listSessions
       summary: List sessions
-      security: *a6
+      security: *a8
       parameters:
         - name: workspaceId
           in: query
@@ -725,7 +723,7 @@ paths:
       operationId: createSession
       summary: Create a terminal session
       description: When omitted, `cmd` defaults to the server user's shell. `workspaceId` defaults to a workspace rooted at the server working directory.
-      security: *a6
+      security: *a8
       requestBody:
         required: true
         content:
@@ -776,7 +774,7 @@ paths:
         - Sessions
       operationId: getSession
       summary: Get a session
-      security: *a6
+      security: *a8
       responses:
         "200":
           description: Session
@@ -807,7 +805,7 @@ paths:
         - Sessions
       operationId: updateSession
       summary: Update a session name
-      security: *a6
+      security: *a8
       requestBody:
         required: true
         content:
@@ -851,7 +849,7 @@ paths:
       operationId: deleteSession
       summary: Stop a running session or remove an exited session
       description: A running session receives the requested signal. An exited session is removed from retained history immediately.
-      security: *a6
+      security: *a8
       parameters:
         - name: signal
           in: query
@@ -893,7 +891,7 @@ paths:
         - Sessions
       operationId: signalSession
       summary: Send a signal to a session
-      security: *a6
+      security: *a8
       requestBody:
         required: true
         content:
@@ -941,7 +939,7 @@ paths:
       operationId: execInSession
       summary: Run a one-shot command in a session's context
       description: "Runs `cmd` with `args` as discrete arguments - no shell is involved - in the session's environment, and buffers the output. A command that cannot be spawned at all, such as a missing binary, is reported as `200` with `code: null` and the reason in `stderr`, so a client can tell a missing tool from a broken endpoint. A command that exceeds the output cap or the timeout is signalled rather than left running, so `truncated` or `timedOut` arrives with the signal that stopped it instead of an exit status. The whole route is absent, answering `404`, on a server started with `--disable-exec`; `GET /v1/info` advertises `exec` in `capabilities` when it is available."
-      security: *a6
+      security: *a8
       requestBody:
         required: true
         content:

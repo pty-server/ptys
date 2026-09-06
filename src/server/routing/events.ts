@@ -14,7 +14,7 @@ export function registerEventRoutes(
       sendError(response, 401, "unauthorized");
       return;
     }
-    if (session.toJSON().exited !== undefined) {
+    if (session.exited !== undefined) {
       sendError(response, 409, "session exited");
       return;
     }

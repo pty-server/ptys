@@ -145,7 +145,7 @@ function subscribeSnapshotBarrier(entry: ClientEntry, session: Session): Snapsho
         buffered.length = 0;
         live = true;
 
-        const exited = pendingExit ?? session.toJSON().exited;
+        const exited = pendingExit ?? session.exited;
         if (exited !== undefined && ws.readyState === ws.OPEN) {
           sendControl(ws, { t: "exit", code: exited.code, signal: exited.signal });
           ws.close();

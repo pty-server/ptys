@@ -1,17 +1,6 @@
-import type { DirectoryListing, ExecSessionRequest, ExecSessionResponse, Listener, ListenersResponse, ServerInfo, Session, Workspace } from "@pty-server/protocol";
+import type { CreateSessionRequest, DirectoryListing, ExecSessionRequest, ExecSessionResponse, Listener, ListenersResponse, ServerInfo, Session, Workspace } from "@pty-server/protocol";
 import { describeTarget, sendRequest } from "./http.js";
 import type { ServerTarget } from "./target.js";
-
-export interface CreateSessionInput {
-  workspaceId?: string;
-  cmd?: string;
-  args?: string[];
-  env?: Record<string, string>;
-  cols: number;
-  rows: number;
-  name?: string;
-  followSize?: boolean;
-}
 
 function errorDetail(body: string): string {
   try {
@@ -89,7 +78,7 @@ export class ApiClient {
     return this.request<DirectoryListing>(`/v1/directories${params.size === 0 ? "" : `?${params}`}`);
   }
 
-  async createSession(input: CreateSessionInput): Promise<Session> {
+  async createSession(input: CreateSessionRequest): Promise<Session> {
     return this.request<Session>("/v1/sessions", {
       method: "POST",
       body: input,

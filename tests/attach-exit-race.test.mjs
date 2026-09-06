@@ -36,6 +36,7 @@ function fakeSession() {
     id: SESSION_ID,
     followSize: false,
     get currentSeq() { return sequence; },
+    get exited() { return exited; },
     onData(callback) { dataCallbacks.add(callback); return () => dataCallbacks.delete(callback); },
     onExit(callback) { exitCallbacks.add(callback); return () => exitCallbacks.delete(callback); },
     async snapshot() { await gate; return "SNAPSHOT"; },

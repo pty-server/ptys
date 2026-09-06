@@ -152,22 +152,22 @@ export const ListenersResponseSchema = Type.Object({
 }, { $id: "ListenersResponse" });
 export type ListenersResponse = Static<typeof ListenersResponseSchema>;
 
-export const EventInputSchema = Type.Object({
+const EventPayloadProperties = {
   type: Type.String({ minLength: 1 }),
   data: Type.Unknown(),
-}, { $id: "EventInput", ...requestObjectOptions });
+};
+
+export const EventInputSchema = Type.Object(EventPayloadProperties, { $id: "EventInput", ...requestObjectOptions });
 export type EventInput = Static<typeof EventInputSchema>;
 
 export const EventEnvelopeSchema = Type.Object({
   sessionId: Type.String(),
-  type: Type.String({ minLength: 1 }),
-  data: Type.Unknown(),
+  ...EventPayloadProperties,
 }, { $id: "EventEnvelope", ...requestObjectOptions });
 export type EventEnvelope = Static<typeof EventEnvelopeSchema>;
 
 export const PublishEventRequestSchema = Type.Object({
-  type: Type.String({ minLength: 1 }),
-  data: Type.Unknown(),
+  ...EventPayloadProperties,
   request: Type.Optional(Type.Boolean()),
   timeoutSeconds: Type.Optional(Type.Number({ minimum: 0, maximum: 300 })),
 }, { $id: "PublishEventRequest", ...requestObjectOptions });

@@ -69,7 +69,7 @@ export class SessionManager {
     if (session === undefined) {
       return false;
     }
-    if (session.toJSON().exited !== undefined) {
+    if (session.exited !== undefined) {
       this.sessions.delete(id);
       return true;
     }
@@ -115,7 +115,7 @@ export class SessionManager {
     const now = Date.now();
     const closed = [...this.sessions.values()]
       .flatMap((session) => {
-        const exited = session.toJSON().exited;
+        const exited = session.exited;
         return exited === undefined ? [] : [{ session, exitedAt: exited.at }];
       })
       .sort((left, right) => left.exitedAt - right.exitedAt);

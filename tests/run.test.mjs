@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isolatedHome, pickPort, runCli as runPtysCli, spawnPtys, waitFor } from "./helpers.mjs";
+import { isolatedHome, pickPort, runCli as runPtysCli, startPtysProcess, waitForListening } from "./helpers.mjs";
 
 const projectRoot = fileURLToPath(new URL("..", import.meta.url));
 const cliPath = join(projectRoot, "dist", "cli.js");
@@ -13,27 +13,16 @@ function runCli(args, home) {
   return runPtysCli(cliPath, args, { home });
 }
 
-function startServer(port, home, extraArgs = []) {
-  const proc = spawnPtys(cliPath, ["server", "--no-auth", "--listen", `127.0.0.1:${port}`, ...extraArgs], { home });
-  let stdout = "";
-  proc.stdout.on("data", (chunk) => (stdout += chunk));
-  return { proc, get stdout() { return stdout; } };
-}
-
-async function waitListening(handle) {
-  await waitFor(() => handle.stdout.includes("listening") ? true : undefined);
-}
-
 function waitExit(proc) {
   return new Promise((resolve) => proc.on("close", resolve));
 }
 
-async function withServer(callback, extraArgs = []) {
+async function withServer(t, callback, extraArgs = []) {
   const home = isolatedHome();
   const port = pickPort();
-  const handle = startServer(port, home, extraArgs);
+  const handle = startPtysProcess(t, cliPath, ["server", "--no-auth", "--listen", `127.0.0.1:${port}`, ...extraArgs], { home });
   try {
-    await waitListening(handle);
+    await waitForListening(handle);
     await callback({ home, port });
   } finally {
     const exited = waitExit(handle.proc);
@@ -43,8 +32,8 @@ async function withServer(callback, extraArgs = []) {
   }
 }
 
-test("run creates a session and attaches its output", async () => {
-  await withServer(async ({ home, port }) => {
+test("run creates a session and attaches its output", async (t) => {
+  await withServer(t, async ({ home, port }) => {
     const result = await runCli(["run", "--server", `127.0.0.1:${port}`, "--", "echo", "hello"], home);
     assert.equal(result.code, 0, result.stderr);
     assert.match(result.stdout, /hello/);
@@ -52,15 +41,15 @@ test("run creates a session and attaches its output", async () => {
   });
 });
 
-test("run returns the session exit code", async () => {
-  await withServer(async ({ home, port }) => {
+test("run returns the session exit code", async (t) => {
+  await withServer(t, async ({ home, port }) => {
     const result = await runCli(["run", "--server", `127.0.0.1:${port}`, "--", "sh", "-c", "exit 3"], home);
     assert.equal(result.code, 3, result.stderr);
   });
 });
 
-test("run works with no -- separator at all", async () => {
-  await withServer(async ({ home, port }) => {
+test("run works with no -- separator at all", async (t) => {
+  await withServer(t, async ({ home, port }) => {
     const result = await runCli(["run", "--server", `127.0.0.1:${port}`, "echo", "hello"], home);
     assert.equal(result.code, 0, result.stderr);
     assert.match(result.stdout, /hello/);
@@ -68,8 +57,8 @@ test("run works with no -- separator at all", async () => {
   });
 });
 
-test("session creation without a workspace or command creates a default workspace and shell", async () => {
-  await withServer(async ({ port }) => {
+test("session creation without a workspace or command creates a default workspace and shell", async (t) => {
+  await withServer(t, async ({ port }) => {
     const createdResponse = await fetch(`http://127.0.0.1:${port}/v1/sessions`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -88,8 +77,8 @@ test("session creation without a workspace or command creates a default workspac
   });
 });
 
-test("start without a command uses the default shell", async () => {
-  await withServer(async ({ home, port }) => {
+test("start without a command uses the default shell", async (t) => {
+  await withServer(t, async ({ home, port }) => {
     const started = await runCli(["start", "--server", `127.0.0.1:${port}`], home);
     assert.equal(started.code, 0, started.stderr);
 
@@ -102,8 +91,8 @@ test("start without a command uses the default shell", async () => {
   });
 });
 
-test("rename updates a session name", async () => {
-  await withServer(async ({ home, port }) => {
+test("rename updates a session name", async (t) => {
+  await withServer(t, async ({ home, port }) => {
     const server = `127.0.0.1:${port}`;
     const started = await runCli(["start", "--server", server, "--", "sleep", "1"], home);
     assert.equal(started.code, 0, started.stderr);
@@ -120,8 +109,8 @@ test("rename updates a session name", async () => {
   });
 });
 
-test("CLI help and session list do not expose workspace implementation details", async () => {
-  await withServer(async ({ home, port }) => {
+test("CLI help and session list do not expose workspace implementation details", async (t) => {
+  await withServer(t, async ({ home, port }) => {
     const startHelp = await runCli(["start", "--help"], home);
     assert.equal(startHelp.code, 0, startHelp.stderr);
     assert.doesNotMatch(startHelp.stdout, /workspace/i);
@@ -142,8 +131,8 @@ test("CLI help and session list do not expose workspace implementation details",
   });
 });
 
-test("human-readable session list strips terminal control characters", async () => {
-  await withServer(async ({ home, port }) => {
+test("human-readable session list strips terminal control characters", async (t) => {
+  await withServer(t, async ({ home, port }) => {
     const server = `127.0.0.1:${port}`;
     const name = "red\x1b[31m\nline";
     const started = await runCli(["start", "--server", server, "--name", name, "--", "sleep", "1"], home);
@@ -157,10 +146,10 @@ test("human-readable session list strips terminal control characters", async () 
   });
 });
 
-test("sessions without --cwd use the server working directory", async () => {
+test("sessions without --cwd use the server working directory", async (t) => {
   const selectedDirectory = mkdtempSync(join(tmpdir(), "ptys-run-cwd-"));
   try {
-    await withServer(async ({ home, port }) => {
+    await withServer(t, async ({ home, port }) => {
       const selected = await runCli([
         "start", "--server", `127.0.0.1:${port}`, "--cwd", selectedDirectory, "--", "sleep", "1",
       ], home);
@@ -177,8 +166,8 @@ test("sessions without --cwd use the server working directory", async () => {
   }
 });
 
-test("run: ptys options before the command still parse while the command's own args pass through", async () => {
-  await withServer(async ({ home, port }) => {
+test("run: ptys options before the command still parse while the command's own args pass through", async (t) => {
+  await withServer(t, async ({ home, port }) => {
     const result = await runCli(
       ["run", "--server", `127.0.0.1:${port}`, "--name", "smoke", "sh", "-c", "echo hi"],
       home,
@@ -192,8 +181,8 @@ test("run: ptys options before the command still parse while the command's own a
   });
 });
 
-test("run collects a command that exits immediately under zero retention", async () => {
-  await withServer(async ({ home, port }) => {
+test("run collects a command that exits immediately under zero retention", async (t) => {
+  await withServer(t, async ({ home, port }) => {
     const result = await runCli(["run", "--server", `127.0.0.1:${port}`, "--", "/bin/true"], home);
     assert.equal(result.code, 0, `${result.stderr}${result.stdout}`);
     assert.doesNotMatch(result.stderr, /No session matches/);
@@ -204,8 +193,8 @@ test("run collects a command that exits immediately under zero retention", async
   }, ["--max-closed-sessions", "0"]);
 });
 
-test("a session attached once is reaped under zero retention", async () => {
-  await withServer(async ({ home, port }) => {
+test("a session attached once is reaped under zero retention", async (t) => {
+  await withServer(t, async ({ home, port }) => {
     const result = await runCli(["run", "--server", `127.0.0.1:${port}`, "--", "/bin/true"], home);
     assert.equal(result.code, 0, result.stderr);
     const sessionId = /ptys: session ([0-9a-f-]+)/.exec(result.stderr)[1];
@@ -216,12 +205,12 @@ test("a session attached once is reaped under zero retention", async () => {
   }, ["--max-closed-sessions", "0"]);
 });
 
-test("workspace creation rejects a path that is not a directory", async () => {
+test("workspace creation rejects a path that is not a directory", async (t) => {
   const directory = mkdtempSync(join(tmpdir(), "ptys-workspace-file-"));
   const file = join(directory, "regular");
   writeFileSync(file, "");
   try {
-    await withServer(async ({ port }) => {
+    await withServer(t, async ({ port }) => {
       const post = (path) => fetch(`http://127.0.0.1:${port}/v1/workspaces`, {
         method: "POST",
         headers: { "content-type": "application/json" },

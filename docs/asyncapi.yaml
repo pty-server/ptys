@@ -266,10 +266,10 @@ components:
                   properties:
                     sessionId:
                       type: string
-                    type:
+                    type: &a3
                       minLength: 1
                       type: string
-                    data: {}
+                    data: &a4 {}
             - not:
                 type: object
                 required:
@@ -325,10 +325,8 @@ components:
             - type
             - data
           properties:
-            type:
-              minLength: 1
-              type: string
-            data: {}
+            type: *a3
+            data: *a4
   messages:
     ResizeControl:
       name: resize
