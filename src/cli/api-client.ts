@@ -2,12 +2,12 @@ import type { CreateSessionRequest, DirectoryListing, ExecSessionRequest, ExecSe
 import { describeTarget, sendRequest } from "./http.js";
 import type { ServerTarget } from "./target.js";
 
-function errorDetail(body: string): string {
+function errorDetail(body: string): string | undefined {
   try {
     const parsed = JSON.parse(body) as { error?: unknown };
-    return typeof parsed.error === "string" ? `: ${parsed.error}` : "";
+    return typeof parsed.error === "string" ? parsed.error : undefined;
   } catch {
-    return "";
+    return undefined;
   }
 }
 
@@ -152,8 +152,7 @@ export class ApiClient {
       if (response.status === 401) {
         throw new Error("unauthorized - set PTYS_TOKEN or --token");
       }
-      const detail = errorDetail(response.body);
-      throw new HttpStatusError(response.status, response.statusText, detail.length === 0 ? undefined : detail.slice(2));
+      throw new HttpStatusError(response.status, response.statusText, errorDetail(response.body));
     }
 
     if (response.status === 204 || response.body.length === 0) {

@@ -143,7 +143,18 @@ async function launchDaemon(input: { instance: string; running: RunningOptions }
   const path = logPath(instance);
   mkdirSync(runDir(), { recursive: true, mode: 0o700 });
   const logFd = openSync(path, "a", 0o600);
-  const flags = ["server", "--instance", instance, ...listen.flatMap((address) => ["--listen", formatListenAddress(address)]), ...(noAuth ? ["--no-auth"] : []),...allowOrigins.flatMap((origin) => ["--allow-origin", origin]), ...browseRoots.flatMap((root) => ["--browse-root", root]), "--scrollback", String(scrollback), "--max-closed-sessions", String(maxClosedSessions), ...(shell === undefined ? [] : ["--shell", shell]), ...(disableExec === true ? ["--disable-exec"] : [])];
+  const flags = [
+    "server",
+    "--instance", instance,
+    "--scrollback", String(scrollback),
+    "--max-closed-sessions", String(maxClosedSessions),
+  ];
+  for (const address of listen) flags.push("--listen", formatListenAddress(address));
+  for (const origin of allowOrigins) flags.push("--allow-origin", origin);
+  for (const root of browseRoots) flags.push("--browse-root", root);
+  if (noAuth) flags.push("--no-auth");
+  if (shell !== undefined) flags.push("--shell", shell);
+  if (disableExec === true) flags.push("--disable-exec");
   const child = spawn(process.execPath, [process.argv[1], ...flags], {
     detached: true,
     stdio: ["ignore", logFd, logFd, "ipc"],
