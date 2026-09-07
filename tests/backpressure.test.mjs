@@ -175,9 +175,21 @@ test(
   },
 );
 
+const STREAM_SAMPLE_MS = 500;
+const SLOWEST_ASSUMED_BYTES_PER_MS = 1024;
+
+function windowsToOverfillCeiling(measuredBytesPerMs) {
+  const bytesPerMs = Math.max(measuredBytesPerMs, SLOWEST_ASSUMED_BYTES_PER_MS);
+  const msToReachCeiling = Math.ceil(BACKPRESSURE_THRESHOLDS.deadCeiling / bytesPerMs);
+  return {
+    fillMs: Math.min(20000, Math.max(2000, msToReachCeiling * 3)),
+    drainMs: Math.min(30000, Math.max(10000, msToReachCeiling * 2)),
+  };
+}
+
 test(
   "a plain read-write client that stops reading is told it is too slow and closed",
-  { timeout: 40000 },
+  { timeout: 120000 },
   async () => {
     const session = await apiFetch("/v1/sessions", {
       method: "POST",
@@ -188,8 +200,12 @@ test(
     ws.binaryType = "nodebuffer";
     const messages = [];
     let closed = false;
+    let streamedBytes = 0;
     ws.on("message", (data, isBinary) => {
-      if (isBinary) return;
+      if (isBinary) {
+        streamedBytes += data.length;
+        return;
+      }
       try {
         messages.push(JSON.parse(data.toString()));
       } catch {
@@ -205,13 +221,17 @@ test(
     });
     await waitFor(() => (messages.find((m) => m.t === "ready") ? true : undefined), 5000);
 
+    streamedBytes = 0;
+    await new Promise((resolve) => setTimeout(resolve, STREAM_SAMPLE_MS));
+    const { fillMs, drainMs } = windowsToOverfillCeiling(streamedBytes / STREAM_SAMPLE_MS);
+
     const socket = ws._socket;
     socket.pause();
-    await new Promise((resolve) => setTimeout(resolve, 2000));
+    await new Promise((resolve) => setTimeout(resolve, fillMs));
     socket.resume();
 
-    await waitFor(() => (messages.find((m) => m.t === "error") ? true : undefined), 10000);
-    await waitFor(() => (closed ? true : undefined), 10000);
+    await waitFor(() => (messages.find((m) => m.t === "error") ? true : undefined), drainMs);
+    await waitFor(() => (closed ? true : undefined), drainMs);
 
     const error = messages.find((m) => m.t === "error");
     assert.equal(error.reason, "client too slow");
