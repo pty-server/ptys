@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isolatedHome, pickPort, runCli as runPtysCli, startPtysProcess, waitFor, waitForListening } from "./helpers.mjs";
+import { getPort, isolatedHome, runCli as runPtysCli, startPtysProcess, waitFor, waitForListening } from "./helpers.mjs";
 
 const projectRoot = fileURLToPath(new URL("..", import.meta.url));
 const cliPath = join(projectRoot, "dist", "cli.js");
@@ -35,21 +35,16 @@ async function startedSession(home, args, options = {}) {
   return JSON.parse(listed.stdout).find((session) => session.id === id);
 }
 
-function waitExit(proc) {
-  return new Promise((resolve) => proc.on("close", resolve));
-}
-
 async function withServer(t, callback, extraArgs = []) {
   const home = isolatedHome();
-  const port = pickPort();
+  const port = await getPort();
   const handle = startPtysProcess(t, cliPath, ["server", "--no-auth", "--listen", `127.0.0.1:${port}`, ...extraArgs], { home });
   try {
     await waitForListening(handle);
     await callback({ home, port });
   } finally {
-    const exited = waitExit(handle.proc);
     handle.proc.kill();
-    await exited;
+    await handle.exited;
     rmSync(home, { recursive: true, force: true });
   }
 }

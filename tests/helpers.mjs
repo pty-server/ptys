@@ -21,10 +21,14 @@ export function registerTypeScriptResolution() {
   });
 }
 
-let nextPort = 20_000 + (process.pid % 1_000) * 40;
+const FIRST_TEST_PORT = 20_000;
+const PORTS_BELOW_EPHEMERAL_RANGE = 12_000;
+let nextPort = FIRST_TEST_PORT + Math.floor(Math.random() * PORTS_BELOW_EPHEMERAL_RANGE);
 
-export function pickPort() {
-  return nextPort++;
+function takeNextPort() {
+  const port = nextPort;
+  nextPort = FIRST_TEST_PORT + ((nextPort - FIRST_TEST_PORT + 1) % PORTS_BELOW_EPHEMERAL_RANGE);
+  return port;
 }
 
 export function isolatedHome(prefix = "ptys-test-home-") {
@@ -54,23 +58,32 @@ export async function waitFor(predicate, timeoutMs = 5000, intervalMs = 20) {
   throw new Error("waitFor: timed out");
 }
 
-export async function reservePort(host = "127.0.0.1") {
-  const server = createServer();
-  await new Promise((resolve, reject) => {
+function listenOn(server, port, host) {
+  return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(0, host, () => {
+    server.listen(port, host, () => {
       server.off("error", reject);
       resolve();
     });
   });
-  const address = server.address();
-  if (address === null || typeof address === "string") {
-    throw new Error("could not reserve a TCP port");
+}
+
+export async function reservePort(host = "127.0.0.1") {
+  for (let attempt = 0; attempt < PORTS_BELOW_EPHEMERAL_RANGE; attempt += 1) {
+    const port = takeNextPort();
+    const server = createServer();
+    try {
+      await listenOn(server, port, host);
+    } catch (error) {
+      if (error.code === "EADDRINUSE") continue;
+      throw error;
+    }
+    return {
+      port,
+      release: () => new Promise((resolve, reject) => server.close((error) => (error === undefined ? resolve() : reject(error)))),
+    };
   }
-  return {
-    port: address.port,
-    release: () => new Promise((resolve, reject) => server.close((error) => (error === undefined ? resolve() : reject(error)))),
-  };
+  throw new Error("could not reserve a TCP port");
 }
 
 export async function getPort(host = "127.0.0.1") {
@@ -86,12 +99,17 @@ export function spawnPtys(cliPath, args, { home = isolatedHome(), env = {}, cwd,
 export function captureProcess(t, proc) {
   let stdout = "";
   let stderr = "";
+  let closed = false;
+  const exited = new Promise((resolve) => proc.once("close", (code, signal) => {
+    closed = true;
+    resolve({ code, signal });
+  }));
   proc.stdout?.on("data", (chunk) => (stdout += chunk.toString()));
   proc.stderr?.on("data", (chunk) => (stderr += chunk.toString()));
   t.after(() => {
     if (!proc.killed) proc.kill("SIGKILL");
   });
-  return { proc, get stdout() { return stdout; }, get stderr() { return stderr; } };
+  return { proc, exited, get closed() { return closed; }, get stdout() { return stdout; }, get stderr() { return stderr; } };
 }
 
 export function startPtysProcess(t, cliPath, args, options = {}) {
@@ -99,7 +117,13 @@ export function startPtysProcess(t, cliPath, args, options = {}) {
 }
 
 export function waitForListening(handle, timeoutMs = 5000) {
-  return waitFor(() => (handle.stdout.includes("listening") ? handle : undefined), timeoutMs);
+  return waitFor(() => {
+    if (handle.stdout.includes("listening")) return handle;
+    if (handle.closed) {
+      throw new Error(`server exited before listening: ${handle.stderr.trim() || `exit code ${handle.proc.exitCode}`}`);
+    }
+    return undefined;
+  }, timeoutMs);
 }
 
 export function runCli(cliPath, args, { home = isolatedHome(), env = {}, cwd } = {}) {

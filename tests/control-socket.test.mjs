@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, statSync, s
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isolatedHome, pickPort, runCli as runPtysCli, startPtysProcess, waitFor, waitForListening } from "./helpers.mjs";
+import { getPort, isolatedHome, runCli as runPtysCli, startPtysProcess, waitFor, waitForListening } from "./helpers.mjs";
 
 const cliPath = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "cli.js");
 
@@ -18,13 +18,14 @@ function socketPath(home) {
   return join(runDir(home), "default.sock");
 }
 
-function startServer(t, args = [], { home = isolatedHome(), port = pickPort() } = {}) {
-  const handle = startPtysProcess(t, cliPath, ["server", "--listen", `127.0.0.1:${port}`, ...args], { home });
-  return Object.assign(handle, { home, port });
+async function startServer(t, args = [], { home = isolatedHome(), port } = {}) {
+  const listenPort = port ?? await getPort();
+  const handle = startPtysProcess(t, cliPath, ["server", "--listen", `127.0.0.1:${listenPort}`, ...args], { home });
+  return Object.assign(handle, { home, port: listenPort });
 }
 
 async function startedServer(t, args = [], options = {}) {
-  const handle = startServer(t, args, options);
+  const handle = await startServer(t, args, options);
   await waitForListening(handle);
   await waitFor(() => (existsSync(socketPath(handle.home)) ? true : undefined));
   return handle;
@@ -51,7 +52,7 @@ test("the CLI never sends a persisted token to a loopback TCP listener", async (
   mkdirSync(join(home, ".ptys"), { recursive: true, mode: 0o700 });
   writeFileSync(join(home, ".ptys", "token"), "victim-token-must-not-leak", { mode: 0o600 });
 
-  const port = pickPort();
+  const port = await getPort();
   const listener = await squatter(t, port);
   const result = await runCli(["list", "--server", `127.0.0.1:${port}`], home);
 
@@ -67,7 +68,7 @@ test("the same applies to the attach WebSocket handshake", async (t) => {
   mkdirSync(join(home, ".ptys"), { recursive: true, mode: 0o700 });
   writeFileSync(join(home, ".ptys", "token"), "victim-token-must-not-leak", { mode: 0o600 });
 
-  const port = pickPort();
+  const port = await getPort();
   const listener = await squatter(t, port);
   await runCli(["attach", "deadbeef", "--server", `127.0.0.1:${port}`], home);
 

@@ -5,7 +5,7 @@ import { request as httpRequest } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isolatedHome, pickPort, runCli as runPtysCli, spawnPtys, startPtysProcess, waitFor, waitForListening } from "./helpers.mjs";
+import { getPort, isolatedHome, runCli as runPtysCli, spawnPtys, startPtysProcess, waitFor, waitForListening } from "./helpers.mjs";
 
 const cliPath = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "cli.js");
 
@@ -56,7 +56,7 @@ function statusWithHost(port, host) {
 }
 
 test("a server with no --listen binds nothing to the network and mints no token", async (t) => {
-  const port = pickPort();
+  const port = await getPort();
   const handle = await startedServer(t, []);
 
   assert.match(handle.stdout, /listening on unix:/);
@@ -94,7 +94,7 @@ test("a session on a socket-only server can still emit events", async (t) => {
 });
 
 test("--listen binds an address, which is what brings the token into existence", async (t) => {
-  const port = pickPort();
+  const port = await getPort();
   const handle = await startedServer(t, ["--listen", `127.0.0.1:${port}`]);
 
   assert.match(handle.stdout, new RegExp(`listening on http://127\\.0\\.0\\.1:${port}`));
@@ -106,8 +106,8 @@ test("--listen binds an address, which is what brings the token into existence",
 });
 
 test("several --listen addresses share one token and one control socket", async (t) => {
-  const first = pickPort();
-  const second = pickPort();
+  const first = await getPort();
+  const second = await getPort();
   const handle = await startedServer(t, ["--listen", `127.0.0.1:${first}`, "--listen", `127.0.0.1:${second}`]);
 
   await waitFor(() => (existsSync(tokenPath(handle.home)) ? true : undefined));
@@ -118,8 +118,8 @@ test("several --listen addresses share one token and one control socket", async 
 });
 
 test("one unavailable address fails the whole start and leaves no socket behind", async (t) => {
-  const taken = pickPort();
-  const free = pickPort();
+  const taken = await getPort();
+  const free = await getPort();
   const squatter = createServer();
   await new Promise((resolve) => squatter.listen(taken, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => squatter.close(resolve)));
@@ -151,8 +151,8 @@ test("a socket-only daemon records no addresses, and restart replays the ones it
   const stopped = await runCli(["server", "stop"], home);
   assert.equal(stopped.code, 0, stopped.stderr);
 
-  const first = pickPort();
-  const second = pickPort();
+  const first = await getPort();
+  const second = await getPort();
   const withAddresses = await runCli(
     ["server", "start", "--instance", "two", "--listen", `127.0.0.1:${first}`, "--listen", `127.0.0.1:${second}`],
     home,
@@ -167,12 +167,12 @@ test("a socket-only daemon records no addresses, and restart replays the ones it
 });
 
 test("--no-auth still refuses a non-loopback address, and accepts a Host naming any loopback one", async (t) => {
-  const refused = await runCli(["server", "--no-auth", "--listen", `0.0.0.0:${pickPort()}`], isolatedHome());
+  const refused = await runCli(["server", "--no-auth", "--listen", `0.0.0.0:${await getPort()}`], isolatedHome());
   assert.notEqual(refused.code, 0, refused.stdout);
   assert.match(refused.stderr, /--no-auth requires a loopback host/);
 
-  const first = pickPort();
-  const second = pickPort();
+  const first = await getPort();
+  const second = await getPort();
   const handle = await startedServer(t, [
     "--no-auth",
     "--listen", `127.0.0.1:${first}`,

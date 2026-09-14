@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isolatedHome, pickPort, runCli as runPtysCli, waitFor } from "./helpers.mjs";
+import { getPort, isolatedHome, runCli as runPtysCli, waitFor } from "./helpers.mjs";
 
 const projectRoot = fileURLToPath(new URL("..", import.meta.url));
 const cliPath = join(projectRoot, "dist", "cli.js");
@@ -38,7 +38,7 @@ async function cleanup(home) {
 
 test("daemon starts, reports status, and stops", async () => {
   const home = isolatedHome();
-  const port = pickPort();
+  const port = await getPort();
   const pidfile = join(home, ".ptys", "run", "default.pid");
   try {
     const started = await runCli(["server", "start", "--no-auth", "--listen", `127.0.0.1:${port}`], home);
@@ -65,7 +65,7 @@ test("daemon starts, reports status, and stops", async () => {
 
 test("second daemon launch of the same instance fails", async () => {
   const home = isolatedHome();
-  const port = pickPort();
+  const port = await getPort();
   try {
     const first = await runCli(["server", "start", "--no-auth", "--listen", `127.0.0.1:${port}`], home);
     assert.equal(first.code, 0, first.stderr);
@@ -80,7 +80,7 @@ test("second daemon launch of the same instance fails", async () => {
 test("daemon browse roots survive restart", async () => {
   const home = isolatedHome();
   const root = mkdtempSync(join(tmpdir(), "ptys-daemon-browse-root-"));
-  const port = pickPort();
+  const port = await getPort();
   try {
     const started = await runCli(["server", "start", "--no-auth", "--listen", `127.0.0.1:${port}`, "--browse-root", root], home);
     assert.equal(started.code, 0, started.stderr);
@@ -100,7 +100,7 @@ test("daemon browse roots survive restart", async () => {
 test("~/.ptys.json supplies daemon defaults and CLI flags override them", async () => {
   const home = isolatedHome();
   const root = mkdtempSync(join(tmpdir(), "ptys-config-browse-root-"));
-  const port = pickPort();
+  const port = await getPort();
   const pidfile = join(home, ".ptys", "run", "default.pid");
   writeFileSync(join(home, ".ptys.json"), JSON.stringify({
     listen: [`127.0.0.1:${port}`],
@@ -134,7 +134,7 @@ test("~/.ptys.json supplies daemon defaults and CLI flags override them", async 
 
 test("daemon restart preserves --disable-exec, so a hardened daemon stays hardened", async () => {
   const home = isolatedHome();
-  const port = pickPort();
+  const port = await getPort();
   try {
     const started = await runCli(["server", "start", "--no-auth", "--listen", `127.0.0.1:${port}`, "--disable-exec"], home);
     assert.equal(started.code, 0, started.stderr);
@@ -153,7 +153,7 @@ test("daemon restart preserves --disable-exec, so a hardened daemon stays harden
 
 test("a pidfile predating disableExec still describes a live daemon", async () => {
   const home = isolatedHome();
-  const port = pickPort();
+  const port = await getPort();
   const pidfile = join(home, ".ptys", "run", "default.pid");
   try {
     const started = await runCli(["server", "start", "--no-auth", "--listen", `127.0.0.1:${port}`], home);
@@ -176,7 +176,7 @@ test("a pidfile predating disableExec still describes a live daemon", async () =
 
 test("daemon restart preserves an explicit token in its mode-0600 pidfile", async () => {
   const home = isolatedHome();
-  const port = pickPort();
+  const port = await getPort();
   const token = "daemon-restart-custom-token";
   const pidfile = join(home, ".ptys", "run", "default.pid");
   try {
@@ -198,7 +198,7 @@ test("daemon restart preserves an explicit token in its mode-0600 pidfile", asyn
 
 test("a stale pidfile never signals the process that inherited its pid", async (t) => {
   const home = isolatedHome();
-  const port = pickPort();
+  const port = await getPort();
   const pidfile = join(home, ".ptys", "run", "default.pid");
   const foreign = spawn(process.execPath, ["-e", "setTimeout(() => {}, 600000)"], { stdio: "ignore" });
   await waitFor(() => foreign.pid !== undefined ? true : undefined);
@@ -230,7 +230,7 @@ test("a stale pidfile never signals the process that inherited its pid", async (
 
 test("daemon launch fails loudly when a foreign process holds the port", async (t) => {
   const home = isolatedHome();
-  const port = pickPort();
+  const port = await getPort();
   const token = "daemon-probe-token-must-not-leak";
   const requests = [];
   const squatter = createServer((_request, response) => {
@@ -263,7 +263,7 @@ function socketFor(home) {
 
 test("a pid that does not answer on the control socket is never signalled", async (t) => {
   const home = isolatedHome();
-  const port = pickPort();
+  const port = await getPort();
   t.after(() => cleanup(home));
 
   const started = await runCli(["server", "start", "--listen", `127.0.0.1:${port}`], home);
@@ -292,7 +292,7 @@ test("a pid that does not answer on the control socket is never signalled", asyn
 
 test("a SIGKILLed daemon reads as stale and its leftover socket refuses connections", async (t) => {
   const home = isolatedHome();
-  const port = pickPort();
+  const port = await getPort();
   t.after(() => cleanup(home));
 
   await runCli(["server", "start", "--listen", `127.0.0.1:${port}`], home);
@@ -310,7 +310,7 @@ test("a SIGKILLed daemon reads as stale and its leftover socket refuses connecti
 
 test("a daemon that cannot take its control socket identity starts nothing at all", async (t) => {
   const home = isolatedHome();
-  const port = pickPort();
+  const port = await getPort();
   mkdirSync(join(home, ".ptys", "run"), { recursive: true, mode: 0o700 });
   const holder = createUnixServer();
   await new Promise((resolve) => holder.listen(socketFor(home), resolve));

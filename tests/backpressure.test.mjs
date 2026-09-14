@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { WebSocket } from "ws";
 import { fileURLToPath } from "node:url";
-import { isolatedHome, pickPort, spawnPtys, waitFor } from "./helpers.mjs";
+import { getPort, isolatedHome, spawnPtys, waitFor } from "./helpers.mjs";
 import {
   decideForward,
   decideCoalescingTick,
@@ -85,7 +85,7 @@ let baseUrl;
 let workspaceId;
 
 async function startServer() {
-  const port = pickPort();
+  const port = await getPort();
   const host = "127.0.0.1";
   const home = isolatedHome("ptys-test-bp-home-");
   const proc = spawnPtys(cliPath, ["server", "--listen", `${host}:${port}`, "--no-auth"], { home });

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "ws";
-import { isolatedHome, pickPort, spawnPtys, waitFor } from "./helpers.mjs";
+import { getPort, isolatedHome, spawnPtys, waitFor } from "./helpers.mjs";
 
 const projectRoot = fileURLToPath(new URL("..", import.meta.url));
 const cliPath = join(projectRoot, "dist", "cli.js");
@@ -89,7 +89,7 @@ async function createSessionWithEndpoint(command = ["sh", ["-c", "sleep 5"]]) {
 }
 
 before(async () => {
-  const port = pickPort();
+  const port = await getPort();
   home = isolatedHome("ptys-events-home-");
   serverProc = spawnPtys(cliPath, ["server", "--no-auth", "--listen", `127.0.0.1:${port}`], { home });
   let stdout = "";

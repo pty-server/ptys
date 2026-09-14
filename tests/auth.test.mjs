@@ -7,7 +7,7 @@ import { tmpdir, homedir } from "node:os";
 import { join } from "node:path";
 import { WebSocket } from "ws";
 import { fileURLToPath } from "node:url";
-import { isolatedHome, pickPort, runCli as runPtysCli, startPtysProcess, waitFor, waitForListening } from "./helpers.mjs";
+import { getPort, isolatedHome, runCli as runPtysCli, startPtysProcess, waitFor, waitForListening } from "./helpers.mjs";
 
 const projectRoot = fileURLToPath(new URL("..", import.meta.url));
 const cliPath = join(projectRoot, "dist", "cli.js");
@@ -17,8 +17,8 @@ const realHome = homedir();
 const realTokenPath = join(realHome, ".ptys", "token");
 const realTokenStatBefore = existsSync(realTokenPath) ? statSync(realTokenPath) : undefined;
 
-function startServer(t, args, { home, host = "127.0.0.1" } = {}) {
-  const port = pickPort();
+async function startServer(t, args, { home, host = "127.0.0.1" } = {}) {
+  const port = await getPort(host);
   const fullArgs = ["server", "--listen", `${host}:${port}`, ...args];
   const handle = startPtysProcess(t, cliPath, fullArgs, { home: home ?? isolatedHome("ptys-test-home-") });
   return Object.assign(handle, { baseUrl: `http://${host}:${port}`, port });
@@ -127,7 +127,7 @@ async function createSession(baseUrl, token, workspaceId, overrides = {}) {
 
 test("auth required on HTTP: no token -> 401, correct token -> 200, missing on /v1/info too", async (t) => {
   const token = "test-token-1234567890";
-  const handle = startServer(t, ["--token", token]);
+  const handle = await startServer(t, ["--token", token]);
   await waitForListening(handle);
 
   const unauthed = await apiFetch(handle.baseUrl, "/v1/sessions");
@@ -146,7 +146,7 @@ test("auth required on HTTP: no token -> 401, correct token -> 200, missing on /
 
 test("auth required on WS attach: no/bad token rejected, correct token attaches", async (t) => {
   const token = "test-token-abcdefghij";
-  const handle = startServer(t, ["--token", token]);
+  const handle = await startServer(t, ["--token", token]);
   await waitForListening(handle);
 
   const workspace = await apiFetch(handle.baseUrl, "/v1/workspaces", {
@@ -172,7 +172,7 @@ test("auth required on WS attach: no/bad token rejected, correct token attaches"
 
 test("timingSafeEqual digest compare handles length mismatch cleanly (no throw, clean 401)", async (t) => {
   const token = "short"; // deliberately a different length than the wrong guess below
-  const handle = startServer(t, ["--token", token]);
+  const handle = await startServer(t, ["--token", token]);
   await waitForListening(handle);
 
   const wrongDifferentLength = await apiFetch(handle.baseUrl, "/v1/sessions", {
@@ -186,14 +186,14 @@ test("timingSafeEqual digest compare handles length mismatch cleanly (no throw, 
 });
 
 test("--no-auth + non-loopback host refuses to start; --no-auth + 127.0.0.1 starts fine", async (t) => {
-  const rejected = startPtysProcess(t, cliPath, ["server", "--listen", `0.0.0.0:${pickPort()}`, "--no-auth"], {
+  const rejected = startPtysProcess(t, cliPath, ["server", "--listen", `0.0.0.0:${await getPort()}`, "--no-auth"], {
     home: isolatedHome("ptys-test-home-"),
   });
   const code = await waitExit(rejected.proc);
   assert.notEqual(code, 0, `expected non-zero exit, stderr: ${rejected.stderr}`);
   assert.match(rejected.stderr, /--no-auth/);
 
-  const handle = startServer(t, ["--no-auth"]);
+  const handle = await startServer(t, ["--no-auth"]);
   await waitForListening(handle);
   assert.match(handle.stdout, /listening/);
 
@@ -202,7 +202,7 @@ test("--no-auth + non-loopback host refuses to start; --no-auth + 127.0.0.1 star
 });
 
 test("--no-auth rejects rebinding Host headers and non-JSON request bodies", async (t) => {
-  const handle = startServer(t, ["--no-auth"]);
+  const handle = await startServer(t, ["--no-auth"]);
   await waitForListening(handle);
 
   const rebindingHost = await requestWithHost(`${handle.baseUrl}/v1/info`, `rebound.example:${handle.port}`);
@@ -226,7 +226,7 @@ test("--no-auth rejects rebinding Host headers and non-JSON request bodies", asy
 });
 
 test("JSON request bodies larger than 64 KiB are rejected", async (t) => {
-  const handle = startServer(t, ["--no-auth"]);
+  const handle = await startServer(t, ["--no-auth"]);
   await waitForListening(handle);
 
   const oversized = await fetch(`${handle.baseUrl}/v1/workspaces`, {
@@ -244,7 +244,7 @@ test("JSON request bodies larger than 64 KiB are rejected", async (t) => {
 test("transport policy precedes controllers and unclaimed paths use the shared fallback", async (t) => {
   const token = "dispatch-order-token";
   const origin = "https://console.example";
-  const handle = startServer(t, ["--token", token, "--allow-origin", origin]);
+  const handle = await startServer(t, ["--token", token, "--allow-origin", origin]);
   await waitForListening(handle);
 
   const preflight = await fetch(`${handle.baseUrl}/v1/workspaces`, {
@@ -276,21 +276,24 @@ test("transport policy precedes controllers and unclaimed paths use the shared f
 });
 
 test("maxClosedSessions retains only the most recent exited sessions", async (t) => {
-  const handle = startServer(t, ["--no-auth", "--max-closed-sessions", "1"]);
+  const handle = await startServer(t, ["--no-auth", "--max-closed-sessions", "1"]);
   await waitForListening(handle);
 
   const first = await createSession(handle.baseUrl, undefined, undefined, {
     cmd: process.execPath,
     args: ["-e", ""],
   });
+  (await tryAttach(handle.baseUrl, first.id)).ws.close();
+  await waitFor(async () => {
+    const sessions = await apiFetch(handle.baseUrl, "/v1/sessions");
+    return sessions.body.some((session) => session.id === first.id && session.exited !== undefined) ? true : undefined;
+  });
+
   const second = await createSession(handle.baseUrl, undefined, undefined, {
     cmd: process.execPath,
     args: ["-e", ""],
   });
-  for (const session of [first, second]) {
-    const attached = await tryAttach(handle.baseUrl, session.id);
-    attached.ws.close();
-  }
+  (await tryAttach(handle.baseUrl, second.id)).ws.close();
   const retained = await waitFor(async () => {
     const sessions = await apiFetch(handle.baseUrl, "/v1/sessions");
     return sessions.body.length === 1 && sessions.body[0].id === second.id && sessions.body[0].exited !== undefined
@@ -302,7 +305,7 @@ test("maxClosedSessions retains only the most recent exited sessions", async (t)
 });
 
 test("DELETE removes an exited session from retained history", async (t) => {
-  const handle = startServer(t, ["--no-auth"]);
+  const handle = await startServer(t, ["--no-auth"]);
   await waitForListening(handle);
 
   const session = await createSession(handle.baseUrl, undefined, undefined, {
@@ -322,7 +325,7 @@ test("DELETE removes an exited session from retained history", async (t) => {
 
 test("Origin check: absent Origin allowed, disallowed Origin rejected, allowed Origin via --allow-origin accepted", async (t) => {
   const token = "origin-test-token-xyz";
-  const handle = startServer(t, ["--token", token, "--allow-origin", "http://allowed.example"]);
+  const handle = await startServer(t, ["--token", token, "--allow-origin", "http://allowed.example"]);
   await waitForListening(handle);
 
   const workspace = await apiFetch(handle.baseUrl, "/v1/workspaces", {
@@ -353,7 +356,7 @@ test("Origin check: absent Origin allowed, disallowed Origin rejected, allowed O
 
 test("a local `ptys list` needs no credential, and the same call over TCP is refused", async (t) => {
   const home = isolatedHome();
-  const handle = startServer(t, [], { home });
+  const handle = await startServer(t, [], { home });
   await waitForListening(handle);
 
   const tokenPath = join(home, ".ptys", "token");
@@ -371,7 +374,7 @@ test("a local `ptys list` needs no credential, and the same call over TCP is ref
 
 test("WS auth via Sec-WebSocket-Protocol: valid ptys.bearer.<token> offer attaches and echoes the chosen subprotocol back", async (t) => {
   const token = "subproto-test-token-123";
-  const handle = startServer(t, ["--token", token]);
+  const handle = await startServer(t, ["--token", token]);
   await waitForListening(handle);
 
   const workspace = await apiFetch(handle.baseUrl, "/v1/workspaces", {
@@ -392,7 +395,7 @@ test("WS auth via Sec-WebSocket-Protocol: valid ptys.bearer.<token> offer attach
 
 test("WS auth via subprotocol is rejected: bad token, and a malformed empty-token offer", async (t) => {
   const token = "subproto-reject-token-456";
-  const handle = startServer(t, ["--token", token]);
+  const handle = await startServer(t, ["--token", token]);
   await waitForListening(handle);
 
   const workspace = await apiFetch(handle.baseUrl, "/v1/workspaces", {
@@ -429,7 +432,7 @@ test("WS auth via subprotocol is rejected: bad token, and a malformed empty-toke
 
 test("CORS: preflight OPTIONS from an allowed origin gets the allow headers; a non-allowlisted origin gets none", async (t) => {
   const token = "cors-test-token-789";
-  const handle = startServer(t, ["--token", token, "--allow-origin", "http://allowed.example"]);
+  const handle = await startServer(t, ["--token", token, "--allow-origin", "http://allowed.example"]);
   await waitForListening(handle);
 
   const preflightAllowed = await fetch(`${handle.baseUrl}/v1/sessions`, {
@@ -467,7 +470,7 @@ test("CORS: preflight OPTIONS from an allowed origin gets the allow headers; a n
 test("origins can be allowed and removed at runtime for CORS and WebSocket upgrades", async (t) => {
   const token = "dynamic-origin-token";
   const origin = "https://console.example";
-  const handle = startServer(t, ["--token", token]);
+  const handle = await startServer(t, ["--token", token]);
   await waitForListening(handle);
 
   const session = await apiFetch(handle.baseUrl, "/v1/sessions", {

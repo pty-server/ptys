@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isolatedHome, pickPort, registerTypeScriptResolution, startPtysProcess, waitFor, waitForListening } from "./helpers.mjs";
+import { getPort, isolatedHome, registerTypeScriptResolution, startPtysProcess, waitFor, waitForListening } from "./helpers.mjs";
 
 registerTypeScriptResolution();
 
@@ -13,7 +13,7 @@ const { resolveLiveCwd } = await import("../src/server/proc-cwd.ts");
 const cliPath = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "cli.js");
 
 async function startServer(t, extraArgs = []) {
-  const port = pickPort();
+  const port = await getPort();
   const token = `exec-test-token-${port}`;
   const handle = startPtysProcess(t, cliPath, [
     "server",

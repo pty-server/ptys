@@ -4,12 +4,12 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "ws";
-import { isolatedHome, pickPort, startPtysProcess, waitForListening } from "./helpers.mjs";
+import { getPort, isolatedHome, startPtysProcess, waitForListening } from "./helpers.mjs";
 
 const cliPath = join(fileURLToPath(new URL("..", import.meta.url)), "dist", "cli.js");
 
 async function startServer(t, token) {
-  const port = pickPort();
+  const port = await getPort();
   const handle = startPtysProcess(t, cliPath, ["server", "--listen", `127.0.0.1:${port}`, "--token", token], {
     home: isolatedHome("ptys-ws-hardening-home-"),
   });

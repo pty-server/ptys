@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { realpathSync } from "node:fs";
-import { isolatedHome, pickPort, registerTypeScriptResolution, startPtysProcess, waitFor, waitForListening } from "./helpers.mjs";
+import { getPort, isolatedHome, registerTypeScriptResolution, startPtysProcess, waitFor, waitForListening } from "./helpers.mjs";
 
 registerTypeScriptResolution();
 
@@ -51,7 +51,7 @@ function call(port, method, path, token) {
 }
 
 test("HTTP router decodes session parameters and keeps route matching exact", async (t) => {
-  const port = pickPort();
+  const port = await getPort();
   const token = "routing-test-token";
   const handle = startPtysProcess(t, cliPath, ["server", "--listen", `127.0.0.1:${port}`, "--token", token], {
     home: isolatedHome("ptys-routing-home-"),
@@ -86,7 +86,7 @@ test("HTTP router decodes session parameters and keeps route matching exact", as
 });
 
 test("a listed session identifies its process, and stops claiming one once it exits", async (t) => {
-  const port = pickPort();
+  const port = await getPort();
   const token = "routing-introspection-token";
   const home = isolatedHome("ptys-routing-home-");
   const handle = startPtysProcess(t, cliPath, ["server", "--listen", `127.0.0.1:${port}`, "--token", token], { home });
@@ -132,7 +132,7 @@ function rawRequest(port, requestLine, headers = "Connection: close\r\n") {
 }
 
 test("a request target that is not a URL is refused without taking the server down", async (t) => {
-  const port = pickPort();
+  const port = await getPort();
   const token = "routing-malformed-token";
   const handle = startPtysProcess(t, cliPath, ["server", "--listen", `127.0.0.1:${port}`, "--token", token], {
     home: isolatedHome("ptys-routing-home-"),

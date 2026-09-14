@@ -5,7 +5,7 @@ import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
-import { isolatedHome, pickPort, spawnPtys, waitFor } from "./helpers.mjs";
+import { getPort, isolatedHome, spawnPtys, waitFor } from "./helpers.mjs";
 
 const projectRoot = fileURLToPath(new URL("..", import.meta.url));
 const cliPath = join(projectRoot, "dist", "cli.js");
@@ -22,7 +22,7 @@ function spawnCli(args, home) {
 
 test("event-listener exits nonzero when the server drops the stream", async () => {
   const home = isolatedHome();
-  const port = pickPort();
+  const port = await getPort();
   const server = spawnCli(["server", "--no-auth", "--listen", `127.0.0.1:${port}`], home);
   try {
     await waitFor(() => (server.stdout.includes("listening") ? true : undefined));
