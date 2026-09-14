@@ -4,7 +4,7 @@ const requestObjectOptions = { additionalProperties: true };
 
 export const PROTOCOL_VERSION = 1;
 
-export const PROTOCOL_MINOR = 2;
+export const PROTOCOL_MINOR = 3;
 
 export const PositiveIntegerSchema = Type.Integer({ minimum: 1 });
 
@@ -138,8 +138,9 @@ export const ExecSessionResponseSchema = Type.Object({
 export type ExecSessionResponse = Static<typeof ExecSessionResponseSchema>;
 
 export const UpdateSessionRequestSchema = Type.Object({
-  name: Type.String({ minLength: 1 }),
-}, { $id: "UpdateSessionRequest", ...requestObjectOptions });
+  name: Type.Optional(Type.String({ minLength: 1 })),
+  workspaceId: Type.Optional(Type.String({ minLength: 1, description: "Moves the session into this workspace without restarting it. Available from protocol minor 3." })),
+},{ $id: "UpdateSessionRequest", ...requestObjectOptions });
 export type UpdateSessionRequest = Static<typeof UpdateSessionRequestSchema>;
 
 export const OriginRequestSchema = Type.Object({

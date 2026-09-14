@@ -96,7 +96,7 @@ test("session creation without a workspace or command lands in the default runne
 
     const info = await getJson(port, "/v1/info");
     assert.equal(info.protocol, 1);
-    assert.equal(info.protocolMinor, 2);
+    assert.equal(info.protocolMinor, 3);
   });
 });
 
@@ -130,6 +130,42 @@ test("rename updates a session name", async (t) => {
     assert.equal(listed.code, 0, listed.stderr);
     assert.equal(JSON.parse(listed.stdout).find((session) => session.id === sessionId)?.name, "editor");
   });
+});
+
+test("a session moves to another workspace without restarting, and only into one that exists", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "ptys-session-move-"));
+  try {
+    await withServer(t, async ({ port }) => {
+      const patch = async (id, body) => {
+        const response = await fetch(`http://127.0.0.1:${port}/v1/sessions/${id}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        return { status: response.status, body: await response.json() };
+      };
+      const project = (await postJson(port, "/v1/workspaces", { path: directory })).body;
+      const runner = (await postJson(port, "/v1/workspaces", { path: directory, kind: "runner" })).body;
+      const session = (await postJson(port, "/v1/sessions", { workspaceId: project.id, cmd: "sleep", args: ["30"], cols: 80, rows: 24 })).body;
+
+      const moved = await patch(session.id, { workspaceId: runner.id });
+      assert.equal(moved.status, 200);
+      assert.equal(moved.body.workspaceId, runner.id);
+      assert.equal(moved.body.pid, session.pid);
+      assert.equal(moved.body.exited, undefined);
+      assert.deepEqual((await getJson(port, `/v1/sessions?workspaceId=${runner.id}`)).map((listed) => listed.id), [session.id]);
+      assert.deepEqual(await getJson(port, `/v1/sessions?workspaceId=${project.id}`), []);
+
+      assert.deepEqual(await patch(session.id, { name: "lost", workspaceId: "missing" }), { status: 404, body: { error: "workspace not found" } });
+      assert.deepEqual(await patch("missing", { workspaceId: project.id }), { status: 404, body: { error: "session not found" } });
+      assert.deepEqual(await patch(session.id, {}), { status: 400, body: { error: "name or workspaceId is required" } });
+      const unchanged = await getJson(port, `/v1/sessions/${session.id}`);
+      assert.equal(unchanged.workspaceId, runner.id);
+      assert.equal(unchanged.name, "sleep");
+    });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test("CLI help documents --workspace and the session list shows each session's directory", async (t) => {

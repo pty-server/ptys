@@ -211,6 +211,17 @@ test("internal create, title, update, and exit events are global and live only",
     data: { name: "builder" },
   });
 
+  const destination = await api("/v1/workspaces", { method: "POST", body: { path: mkdtempSync(join(tmpdir(), "ptys-events-move-")) } });
+  assert.equal(destination.status, 200);
+  const moved = await api(`/v1/sessions/${titled.body.id}`, { method: "PATCH", body: { workspaceId: destination.body.id } });
+  assert.equal(moved.status, 200);
+  await waitFor(() => seen.find((message) => message.event.type === "session.updated" && message.event.data.workspaceId !== undefined));
+  assert.deepEqual(seen.find((message) => message.event.type === "session.updated" && message.event.data.workspaceId !== undefined).event, {
+    sessionId: titled.body.id,
+    type: "session.updated",
+    data: { workspaceId: destination.body.id },
+  });
+
   const exited = await api("/v1/sessions", {
     method: "POST",
     body: { workspaceId, cmd: "sh", args: ["-c", "exit 7"], env: {}, cols: 80, rows: 24 },

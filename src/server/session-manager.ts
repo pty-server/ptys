@@ -86,12 +86,13 @@ export class SessionManager {
     return true;
   }
 
-  rename(id: string, name: string): Session | undefined {
+  update(id: string, changes: { name?: string; workspaceId?: string }): Session | undefined {
     const session = this.sessions.get(id);
     if (session === undefined) {
       return undefined;
     }
-    session.rename(name);
+    if (changes.name !== undefined) session.rename(changes.name);
+    if (changes.workspaceId !== undefined) session.move(changes.workspaceId);
     return session;
   }
 

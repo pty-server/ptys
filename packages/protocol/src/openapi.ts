@@ -219,10 +219,11 @@ export function createOpenApiDocument({ version }: ApiDocumentOptions): Document
         patch: {
           tags: ["Sessions"],
           operationId: "updateSession",
-          summary: "Update a session name",
+          summary: "Rename a session or move it to another workspace",
+          description: "Pass `name`, `workspaceId`, or both. A move keeps the process running and applies to exited sessions too. Nothing changes when the target workspace does not exist. Moving is available from protocol minor 3.",
           security: authenticated,
           requestBody: { required: true, ...json(ref("UpdateSessionRequest")) },
-          responses: responses({ "200": { description: "Updated session", ...json(ref("Session")) } }, { ...commonErrors, "400": "Name is missing", "404": "Session not found" }),
+          responses: responses({ "200": { description: "Updated session", ...json(ref("Session")) } }, { ...commonErrors, "400": "Neither name nor workspaceId is given", "404": "Session or workspace not found" }),
         },
         delete: {
           tags: ["Sessions"],

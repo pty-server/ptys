@@ -80,17 +80,27 @@ export function registerSessionRoutes(
 
   registerRoute(router, "PATCH", "/v1/sessions/:id", async ({ request, response }, { id }) => {
     const body = await readJsonBody(request);
-    if (!Value.Check(UpdateSessionRequestSchema, body)) {
-      sendError(response, 400, describeInvalidBody(UpdateSessionRequestSchema, body, "name is required"));
+    if (!Value.Check(UpdateSessionRequestSchema, body) || (body.name === undefined && body.workspaceId === undefined)) {
+      sendError(response, 400, describeInvalidBody(UpdateSessionRequestSchema, body, "name or workspaceId is required"));
       return;
     }
-    const session = dependencies.sessionManager.rename(id, body.name);
+    const { name, workspaceId } = body;
+    const session = dependencies.sessionManager.get(id);
     if (session === undefined) {
       sendError(response, 404, "session not found");
-    } else {
-      sendJson(response, 200, session.toJSON());
-      dependencies.eventHub.publish({ sessionId: session.id, type: "session.updated", data: { name: body.name } });
+      return;
     }
+    if (workspaceId !== undefined && dependencies.workspaceManager.get(workspaceId) === undefined) {
+      sendError(response, 404, "workspace not found");
+      return;
+    }
+    dependencies.sessionManager.update(id, { name, workspaceId });
+    sendJson(response, 200, session.toJSON());
+    dependencies.eventHub.publish({
+      sessionId: session.id,
+      type: "session.updated",
+      data: { ...(name === undefined ? {} : { name }), ...(workspaceId === undefined ? {} : { workspaceId }) },
+    });
   });
 
   registerRoute(router, "DELETE", "/v1/sessions/:id", ({ response, url }, { id }) => {

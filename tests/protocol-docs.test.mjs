@@ -122,6 +122,8 @@ test("protocol feature gate tells supported, legacy and incompatible servers apa
   assert.equal(featureSupport({ major: 1, minor: 7 }, "runners"), "supported");
   assert.equal(featureSupport({ major: 1, minor: 1 }, "workspaceDelete"), "legacy");
   assert.equal(featureSupport({ major: 1, minor: 2 }, "workspaceDelete"), "supported");
+  assert.equal(featureSupport({ major: 1, minor: 2 }, "sessionMove"), "legacy");
+  assert.equal(featureSupport({ major: 1, minor: 3 }, "sessionMove"), "supported");
   for (const major of [0, 2]) {
     for (const minor of [0, 1, 7]) {
       assert.equal(featureSupport({ major, minor }, "runners"), "incompatible", `${major}.${minor}`);

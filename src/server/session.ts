@@ -30,6 +30,7 @@ export interface Session {
   resize(cols: number, rows: number): void;
   kill(signal?: string): void;
   rename(name: string): void;
+  move(workspaceId: string): void;
   verifyEventToken(token: string | undefined): boolean;
   onTitleChange(callback: (title: string) => void): () => void;
   onData(callback: (chunk: string, seq: number) => void): () => void;
@@ -57,7 +58,7 @@ export interface PtySessionOptions {
 
 export class PtySession implements Session {
   readonly id: string;
-  readonly workspaceId: string;
+  workspaceId: string;
   name: string;
   readonly cmd: string;
   readonly args: string[];
@@ -163,6 +164,10 @@ export class PtySession implements Session {
 
   rename(name: string): void {
     this.name = name;
+  }
+
+  move(workspaceId: string): void {
+    this.workspaceId = workspaceId;
   }
 
   markAttached(): void {

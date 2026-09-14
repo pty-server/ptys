@@ -257,11 +257,13 @@ components:
       $id: UpdateSessionRequest
       additionalProperties: true
       type: object
-      required:
-        - name
       properties:
         name:
           minLength: 1
+          type: string
+        workspaceId:
+          minLength: 1
+          description: Moves the session into this workspace without restarting it. Available from protocol minor 3.
           type: string
     ExecSessionRequest:
       $id: ExecSessionRequest
@@ -890,7 +892,8 @@ paths:
       tags:
         - Sessions
       operationId: updateSession
-      summary: Update a session name
+      summary: Rename a session or move it to another workspace
+      description: Pass `name`, `workspaceId`, or both. A move keeps the process running and applies to exited sessions too. Nothing changes when the target workspace does not exist. Moving is available from protocol minor 3.
       security: *a9
       requestBody:
         required: true
@@ -906,7 +909,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Session"
         "400":
-          description: Name is missing
+          description: Neither name nor workspaceId is given
           content:
             application/json:
               schema:
@@ -918,7 +921,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
-          description: Session not found
+          description: Session or workspace not found
           content:
             application/json:
               schema:
