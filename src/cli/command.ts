@@ -65,7 +65,7 @@ export abstract class BaseCommand<Args extends unknown[] = unknown[], Opts = Rec
 
   abstract run(ctx: CommandContext<Args, Opts>): Promise<void>;
 
-  register(program: Command): void {
+  register(program: Command): Command {
     const parent = this.parentPath === undefined ? program : ensureGroup(program, this.parentPath);
     const command = parent.command(this.name, this.isDefault ? { isDefault: true } : undefined);
     for (const option of this.options) {
@@ -87,5 +87,6 @@ export abstract class BaseCommand<Args extends unknown[] = unknown[], Opts = Rec
         options: all[all.length - 2] as Opts,
         command: all[all.length - 1] as Command,
       }).catch(reportError));
+    return command;
   }
 }

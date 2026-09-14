@@ -35,21 +35,37 @@ export function resolveTarget(options: TargetOptions): ServerTarget {
   }
 
   const instance = resolveInstance(options.instance);
+  const lookup = findControlSocket(instance);
+  if (!lookup.found) {
+    throw new Error(
+      `ptys: ${describeMissingServer(instance)}, or pass --server for a remote one` +
+      (lookup.rejected.length === 0 ? "" : `\nptys: ignored ${describeRejectedSockets(lookup.rejected)}`),
+    );
+  }
+  return { baseUrl: localBaseUrl(instance), socketPath: lookup.socketPath, instance };
+}
+
+export type ControlSocketLookup =
+  | { found: true; socketPath: string }
+  | { found: false; rejected: string[] };
+
+export function findControlSocket(instance: string): ControlSocketLookup {
   const candidates = controlSocketCandidates(instance);
   // Connecting is the whole credential here, so a candidate counts only once it is proven to be this
   // user's own socket in a directory nobody else can write.
   const socketPath = candidates.find((path) => isTrustedControlSocket(path));
-  if (socketPath === undefined) {
-    const rejected = candidates.filter((path) => existsSync(path));
-    throw new Error(
-      `ptys: no ptys server for instance ${instance}; start one with \`ptys server start\`` +
-      `${instance === DEFAULT_INSTANCE ? "" : ` --instance ${instance}`}, or pass --server for a remote one` +
-      (rejected.length === 0
-        ? ""
-        : `\nptys: ignored ${rejected.join(", ")}: not a socket owned by you inside a private directory`),
-    );
-  }
-  return { baseUrl: localBaseUrl(instance), socketPath, instance };
+  return socketPath === undefined
+    ? { found: false, rejected: candidates.filter((path) => existsSync(path)) }
+    : { found: true, socketPath };
+}
+
+export function describeMissingServer(instance: string): string {
+  return `no ptys server for instance ${instance}; start one with \`ptys server start\`` +
+    (instance === DEFAULT_INSTANCE ? "" : ` --instance ${instance}`);
+}
+
+export function describeRejectedSockets(rejected: string[]): string {
+  return `${rejected.join(", ")}: not a socket owned by you inside a private directory`;
 }
 
 export function resolveInstance(flagValue?: string): string {

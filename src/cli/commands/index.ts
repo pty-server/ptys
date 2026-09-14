@@ -1,5 +1,6 @@
 import type { Command } from "commander";
 import { AttachCommand } from "./attach.js";
+import { BridgeCommand } from "./bridge.js";
 import { EventListenerCommand } from "./event-listener.js";
 import { EventCommand } from "./event.js";
 import { KillCommand } from "./kill.js";
@@ -31,4 +32,5 @@ export const COMMANDS: { register(program: Command): void }[] = [
   new ListenAddCommand(),
   new ListenRemoveCommand(),
   new AttachCommand(),
+  new BridgeCommand(),
 ];

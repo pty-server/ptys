@@ -139,7 +139,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
   let controlServer: http.Server | undefined;
   let controlSocket: ControlSocket | undefined;
   if (socketPath !== undefined) {
-    controlServer = createListener(true, undefined, createPublicListener);
+    controlServer = answerHalfClosedRequests(createListener(true, undefined, createPublicListener));
     controlSocket = await listenControlSocket(controlServer, socketPath);
   }
 
@@ -170,6 +170,10 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
       await releaseTransports();
     },
   };
+}
+
+function answerHalfClosedRequests(server: http.Server): http.Server {
+  return Object.assign(server, { httpAllowHalfOpen: true });
 }
 
 function eventEndpoint(socketPath: string | undefined, listen: ListenAddress[]): string | undefined {

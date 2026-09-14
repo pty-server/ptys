@@ -80,6 +80,7 @@ ptys server stop
 | `ptys config listen list` | List the addresses a running server is bound to. Control socket only: `--instance`, `--json` |
 | `ptys config listen add/remove <addr>` | Bind or unbind a TCP address on a running server. Control socket only: `--instance`, `--json` |
 | `ptys attach <id>` | Attach by ID, ID prefix, or name. `--instance`, `--server`, `--read-only`, `--lossy`, `--token` |
+| `ptys bridge` | Pipe stdin and stdout to a local server's control socket, byte for byte. A transport for clients such as choux, not an interactive command; see [Bridge](#bridge). Control socket only: `--instance` |
 
 Over the control socket, a session starts in the directory `ptys start` or `ptys run` is run from, and a relative `--cwd` resolves against it. Over `--server`, a session starts at its workspace root, and a relative `--cwd` resolves against that root.
 
@@ -98,6 +99,22 @@ ptys server start --instance lan --listen 127.0.0.1:7801 --listen 0.0.0.0:8080
 ```
 
 Client commands mirror the split. `--instance <name>` (or `PTYS_INSTANCE`) reaches a local server over its control socket, with no credential. `--server <addr>` (or `PTYS_SERVER`) reaches an address over TCP, with a token - that is the path for remote servers and for Windows, which has no control socket. Passing both is an error. Every command that takes `--server` also takes `--insecure`; see [Security](#security).
+
+### Bridge
+
+`ptys bridge` is a transport for clients such as choux, not an interactive command. It connects to the control socket of the instance named by `--instance` (or `PTYS_INSTANCE`) and copies stdin to the socket and the socket to stdout as raw bytes, so a client that can only spawn a process - `wsl.exe --exec ...`, `ssh host ...` - can speak HTTP/1.1 and WebSocket to the server over the child's pipes. Only protocol bytes ever reach stdout; diagnostics go to stderr.
+
+It finds the socket exactly as other local commands do, so it reaches a foreground `ptys server run` as well as a daemon, and it never falls back to TCP: `--server`, or `PTYS_SERVER` without `--instance`, is refused. Whoever can run it holds the control socket's authority, with no token.
+
+When the server closes the connection, including the idle close of a keep-alive connection, the bridge flushes stdout and exits. When stdin closes, it half-closes the connection; the server still answers the requests it has already received, and the bridge copies those responses until the server closes. From the moment stdin closes, or the bridge sees the connection end or fail, it has 30 seconds to finish, plus up to one second to write its final stderr line; output the reader has not taken by then is dropped. Before that point there is no deadline: a client that stops reading stdout while stdin is open stalls the bridge, which cannot tell a stopped reader from a slow one, and backpressure can keep it from even seeing the server close. A client must keep reading stdout for as long as stdin is open.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | The connection closed normally |
+| 1 | stdin, stdout or the connection failed, the socket could not be opened for another reason (such as `EACCES`), or shutdown did not finish within 30 seconds |
+| 2 | Invalid usage: `--server`, `PTYS_SERVER` without `--instance`, unexpected arguments, an invalid instance name, or a platform without a control socket |
+| 3 | No usable control socket for the instance: none exists, or only untrusted ones |
+| 4 | The control socket refused the connection or is gone: its server is not running |
 
 ## Server configuration
 

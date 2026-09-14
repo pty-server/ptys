@@ -2,7 +2,7 @@ import { ApiClient } from "./api-client.js";
 import { BaseCommand, type OptionSpec } from "./command.js";
 import { resolveTarget } from "./target.js";
 
-const INSTANCE_OPTION: OptionSpec = {
+export const INSTANCE_OPTION: OptionSpec = {
   flags: "--instance <name>",
   description: "local server instance to reach over its control socket (also PTYS_INSTANCE)",
 };
