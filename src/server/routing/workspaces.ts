@@ -1,13 +1,14 @@
 import { CreateWorkspaceRequestSchema } from "@pty-server/protocol";
 import { Value } from "@sinclair/typebox/value";
+import type { SessionManager } from "../session-manager.js";
 import { DirectoryNotFoundError, NotADirectoryError, RelativePathError, type WorkspaceManager } from "../workspace-manager.js";
-import { describeInvalidBody, readJsonBody, registerRoute, sendError, sendJson, type HttpRouter } from "./utils.js";
+import { describeInvalidBody, readJsonBody, registerRoute, sendEmpty, sendError, sendJson, type HttpRouter } from "./utils.js";
 
 export function registerWorkspaceRoutes(
   router: HttpRouter,
-  dependencies: { workspaceManager: WorkspaceManager },
+  dependencies: { workspaceManager: WorkspaceManager; sessionManager: SessionManager },
 ): void {
-  const { workspaceManager } = dependencies;
+  const { workspaceManager, sessionManager } = dependencies;
 
   registerRoute(router, "POST", "/v1/workspaces", async ({ request, response }) => {
     const body = await readJsonBody(request);
@@ -27,5 +28,20 @@ export function registerWorkspaceRoutes(
 
   registerRoute(router, "GET", "/v1/workspaces", ({ response }) => {
     sendJson(response, 200, workspaceManager.list());
+  });
+
+  registerRoute(router, "DELETE", "/v1/workspaces/:id", ({ response }, { id }) => {
+    if (workspaceManager.get(id) === undefined) {
+      sendError(response, 404, "workspace not found");
+      return;
+    }
+    const sessions = sessionManager.list({ workspaceId: id });
+    if (sessions.some((session) => session.exited === undefined)) {
+      sendError(response, 409, "workspace has running sessions");
+      return;
+    }
+    for (const session of sessions) sessionManager.delete(session.id);
+    workspaceManager.delete(id);
+    sendEmpty(response, 204);
   });
 }

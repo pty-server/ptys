@@ -172,6 +172,17 @@ export function createOpenApiDocument({ version }: ApiDocumentOptions): Document
           responses: responses({ "200": { description: "Workspace", ...json(ref("Workspace")) } }, { ...commonErrors, "400": "Path is missing, relative, does not exist, or is not a directory" }),
         },
       },
+      "/v1/workspaces/{id}": {
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" }, description: "Workspace identifier" }],
+        delete: {
+          tags: ["Workspaces"],
+          operationId: "deleteWorkspace",
+          summary: "Delete a workspace with no running sessions",
+          description: "Refused while any session in the workspace is running. Exited sessions retained in the workspace are removed with it. Deleting the default runner is allowed; the next session created without `workspaceId` recreates it. Available from protocol minor 2.",
+          security: authenticated,
+          responses: responses({ "204": { description: "Workspace deleted" } }, { ...commonErrors, "404": "Workspace not found", "409": "Workspace has running sessions" }),
+        },
+      },
       "/v1/sessions": {
         get: {
           tags: ["Sessions"],

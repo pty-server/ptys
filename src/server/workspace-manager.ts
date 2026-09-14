@@ -78,6 +78,10 @@ export class WorkspaceManager {
     return workspace;
   }
 
+  delete(id: string): boolean {
+    return this.workspaces.delete(id);
+  }
+
   list(): Workspace[] {
     return [...this.workspaces.values()];
   }

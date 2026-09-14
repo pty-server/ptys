@@ -2,6 +2,7 @@ import { PROTOCOL_VERSION, type ServerInfo, type Workspace } from "./schemas.js"
 
 export const PROTOCOL_FEATURES = {
   runners: 1,
+  workspaceDelete: 2,
 } as const satisfies Record<string, number>;
 
 export type ProtocolFeature = keyof typeof PROTOCOL_FEATURES;

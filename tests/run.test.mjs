@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isolatedHome, pickPort, runCli as runPtysCli, startPtysProcess, waitForListening } from "./helpers.mjs";
+import { isolatedHome, pickPort, runCli as runPtysCli, startPtysProcess, waitFor, waitForListening } from "./helpers.mjs";
 
 const projectRoot = fileURLToPath(new URL("..", import.meta.url));
 const cliPath = join(projectRoot, "dist", "cli.js");
@@ -96,7 +96,7 @@ test("session creation without a workspace or command lands in the default runne
 
     const info = await getJson(port, "/v1/info");
     assert.equal(info.protocol, 1);
-    assert.equal(info.protocolMinor, 1);
+    assert.equal(info.protocolMinor, 2);
   });
 });
 
@@ -398,6 +398,42 @@ test("workspace creation rejects a path that is not a directory", async (t) => {
 
       const listed = await fetch(`http://127.0.0.1:${port}/v1/workspaces`);
       assert.deepEqual(await listed.json(), []);
+    });
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("a workspace deletes only once no session in it is running, taking its exited sessions along", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "ptys-workspace-delete-"));
+  try {
+    await withServer(t, async ({ port }) => {
+      const remove = async (id) => {
+        const response = await fetch(`http://127.0.0.1:${port}/v1/workspaces/${id}`, { method: "DELETE" });
+        return { status: response.status, body: response.status === 204 ? undefined : await response.json() };
+      };
+      const project = (await postJson(port, "/v1/workspaces", { path: directory })).body;
+      const neighbour = (await postJson(port, "/v1/workspaces", { path: directory })).body;
+      const session = (await postJson(port, "/v1/sessions", { workspaceId: project.id, cmd: "sleep", args: ["30"], cols: 80, rows: 24 })).body;
+      const bystander = (await postJson(port, "/v1/sessions", { workspaceId: neighbour.id, cmd: "sleep", args: ["30"], cols: 80, rows: 24 })).body;
+
+      assert.deepEqual(await remove(project.id), { status: 409, body: { error: "workspace has running sessions" } });
+
+      await fetch(`http://127.0.0.1:${port}/v1/sessions/${session.id}/signal`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ signal: "SIGKILL" }),
+      });
+      await waitFor(async () => ((await getJson(port, `/v1/sessions/${session.id}`)).exited ? true : undefined));
+
+      assert.deepEqual(await remove(project.id), { status: 204, body: undefined });
+      assert.deepEqual((await getJson(port, "/v1/workspaces")).map((workspace) => workspace.id), [neighbour.id]);
+      assert.deepEqual((await getJson(port, "/v1/sessions")).map((listed) => listed.id), [bystander.id]);
+      assert.deepEqual(await remove(project.id), { status: 404, body: { error: "workspace not found" } });
+      assert.deepEqual(
+        await postJson(port, "/v1/sessions", { workspaceId: project.id, cmd: "sleep", args: ["30"], cols: 80, rows: 24 }),
+        { status: 404, body: { error: "workspace not found" } },
+      );
     });
   } finally {
     rmSync(directory, { recursive: true, force: true });

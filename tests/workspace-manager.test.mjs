@@ -22,6 +22,22 @@ test("the default runner is rooted at the server user's home and created once", 
   assert.equal(manager.list().length, 1);
 });
 
+test("deleting the default runner lets the next request recreate it under a new id", (t) => {
+  const home = isolatedHome();
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const manager = new WorkspaceManager(() => home);
+
+  const first = manager.getOrCreateDefault();
+  assert.equal(manager.delete(first.id), true);
+  assert.equal(manager.delete(first.id), false);
+  assert.deepEqual(manager.list(), []);
+
+  const second = manager.getOrCreateDefault();
+  assert.notEqual(second.id, first.id);
+  assert.equal(second.kind, "runner");
+  assert.deepEqual(manager.list(), [second]);
+});
+
 test("a missing or relative home makes the default runner unavailable rather than a filesystem error", () => {
   const missing = join(tmpdir(), `ptys-missing-home-${process.pid}-${Date.now()}`);
   for (const home of [missing, "", "relative"]) {

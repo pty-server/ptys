@@ -4,7 +4,7 @@ const requestObjectOptions = { additionalProperties: true };
 
 export const PROTOCOL_VERSION = 1;
 
-export const PROTOCOL_MINOR = 1;
+export const PROTOCOL_MINOR = 2;
 
 export const PositiveIntegerSchema = Type.Integer({ minimum: 1 });
 
