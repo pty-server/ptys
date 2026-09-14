@@ -39,11 +39,21 @@ components:
       type: object
       required:
         - id
+        - kind
+        - name
         - path
         - realpath
         - createdAt
       properties:
         id:
+          type: string
+        kind:
+          anyOf: &a5
+            - const: project
+              type: string
+            - const: runner
+              type: string
+        name:
           type: string
         path:
           type: string
@@ -111,7 +121,7 @@ components:
         env:
           $id: StringRecord
           type: object
-          patternProperties: &a5
+          patternProperties: &a6
             ^(.*)$:
               type: string
         cols: &a4
@@ -158,6 +168,10 @@ components:
           type: string
         protocol:
           type: integer
+        protocolMinor:
+          minimum: 0
+          description: Additive protocol revision within `protocol`. Absent on servers predating the field, which count as 0.
+          type: integer
         serverId:
           type: string
         uptime:
@@ -190,6 +204,13 @@ components:
       properties:
         path:
           minLength: 1
+          description: Absolute path of the workspace root.
+          type: string
+        kind:
+          anyOf: *a5
+        name:
+          minLength: 1
+          description: Defaults to the last segment of the root's realpath.
           type: string
     CreateSessionRequest:
       $id: CreateSessionRequest
@@ -201,6 +222,10 @@ components:
       properties:
         workspaceId:
           type: string
+        cwd:
+          minLength: 1
+          description: "Starting directory: absolute, or relative to the workspace root. Defaults to the workspace root."
+          type: string
         cmd:
           minLength: 1
           type: string
@@ -211,7 +236,7 @@ components:
         env:
           $id: StringRecord
           type: object
-          patternProperties: *a5
+          patternProperties: *a6
         cols: *a4
         rows: *a4
         name:
@@ -306,10 +331,10 @@ components:
         - type
         - data
       properties:
-        type: &a6
+        type: &a7
           minLength: 1
           type: string
-        data: &a7 {}
+        data: &a8 {}
     PublishEventRequest:
       $id: PublishEventRequest
       additionalProperties: true
@@ -318,8 +343,8 @@ components:
         - type
         - data
       properties:
-        type: *a6
-        data: *a7
+        type: *a7
+        data: *a8
         request:
           type: boolean
         timeoutSeconds:
@@ -362,7 +387,7 @@ paths:
         - Server
       operationId: getServerInfo
       summary: Get server metadata
-      security: &a8
+      security: &a9
         - bearerAuth: []
       responses:
         "200":
@@ -459,7 +484,7 @@ paths:
         - Origins
       operationId: listAllowedOrigins
       summary: List allowed browser origins
-      security: *a8
+      security: *a9
       responses:
         "200":
           description: Allowed origins
@@ -485,7 +510,7 @@ paths:
       operationId: allowOrigin
       summary: Allow a browser origin immediately
       description: Changes are in-memory only and are lost when the server stops.
-      security: *a8
+      security: *a9
       requestBody:
         required: true
         content:
@@ -529,7 +554,7 @@ paths:
       operationId: removeOrigin
       summary: Remove a browser origin immediately
       description: Changes are in-memory only and are lost when the server stops.
-      security: *a8
+      security: *a9
       parameters:
         - name: origin
           in: query
@@ -573,14 +598,20 @@ paths:
         - Directories
       operationId: listDirectories
       summary: List accessible directories
-      security: *a8
+      security: *a9
       parameters:
+        - name: workspaceId
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Scope the listing to a workspace, whose root counts as an additional browse root.
         - name: path
           in: query
           required: false
           schema:
             type: string
-          description: Directory to list; omitted to list browse roots.
+          description: Directory to list. When omitted, lists the browse roots, or the workspace root when `workspaceId` is given.
         - name: q
           in: query
           required: false
@@ -612,6 +643,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Workspace not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
           description: Internal server error
           content:
@@ -624,7 +661,7 @@ paths:
         - Workspaces
       operationId: listWorkspaces
       summary: List workspaces
-      security: *a8
+      security: *a9
       responses:
         "200":
           description: Workspaces
@@ -650,8 +687,9 @@ paths:
       tags:
         - Workspaces
       operationId: createWorkspace
-      summary: Create or retrieve a workspace for a local path
-      security: *a8
+      summary: Create a workspace
+      description: Every call creates a new workspace, so several may share one directory. `kind` defaults to `project`.
+      security: *a9
       requestBody:
         required: true
         content:
@@ -666,7 +704,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Workspace"
         "400":
-          description: Path is missing, does not exist, or is not a directory
+          description: Path is missing, relative, does not exist, or is not a directory
           content:
             application/json:
               schema:
@@ -689,7 +727,7 @@ paths:
         - Sessions
       operationId: listSessions
       summary: List sessions
-      security: *a8
+      security: *a9
       parameters:
         - name: workspaceId
           in: query
@@ -722,8 +760,8 @@ paths:
         - Sessions
       operationId: createSession
       summary: Create a terminal session
-      description: When omitted, `cmd` defaults to the server user's shell. `workspaceId` defaults to a workspace rooted at the server working directory.
-      security: *a8
+      description: When omitted, `cmd` defaults to the server user's shell, `workspaceId` to the default runner workspace rooted at the server user's home directory, and `cwd` to the workspace root.
+      security: *a9
       requestBody:
         required: true
         content:
@@ -738,7 +776,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Session"
         "400":
-          description: Invalid session request
+          description: Invalid session request, or cwd does not exist or is not a directory
           content:
             application/json:
               schema:
@@ -751,6 +789,12 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: Workspace not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Workspace root unavailable
           content:
             application/json:
               schema:
@@ -774,7 +818,7 @@ paths:
         - Sessions
       operationId: getSession
       summary: Get a session
-      security: *a8
+      security: *a9
       responses:
         "200":
           description: Session
@@ -805,7 +849,7 @@ paths:
         - Sessions
       operationId: updateSession
       summary: Update a session name
-      security: *a8
+      security: *a9
       requestBody:
         required: true
         content:
@@ -849,7 +893,7 @@ paths:
       operationId: deleteSession
       summary: Stop a running session or remove an exited session
       description: A running session receives the requested signal. An exited session is removed from retained history immediately.
-      security: *a8
+      security: *a9
       parameters:
         - name: signal
           in: query
@@ -891,7 +935,7 @@ paths:
         - Sessions
       operationId: signalSession
       summary: Send a signal to a session
-      security: *a8
+      security: *a9
       requestBody:
         required: true
         content:
@@ -939,7 +983,7 @@ paths:
       operationId: execInSession
       summary: Run a one-shot command in a session's context
       description: "Runs `cmd` with `args` as discrete arguments - no shell is involved - in the session's environment, and buffers the output. A command that cannot be spawned at all, such as a missing binary, is reported as `200` with `code: null` and the reason in `stderr`, so a client can tell a missing tool from a broken endpoint. A command that exceeds the output cap or the timeout is signalled rather than left running, so `truncated` or `timedOut` arrives with the signal that stopped it instead of an exit status. The whole route is absent, answering `404`, on a server started with `--disable-exec`; `GET /v1/info` advertises `exec` in `capabilities` when it is available."
-      security: *a8
+      security: *a9
       requestBody:
         required: true
         content:

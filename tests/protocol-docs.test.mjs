@@ -13,11 +13,20 @@ import {
   UpdateSessionRequestSchema,
   createAsyncApiDocument,
   createOpenApiDocument,
+  defaultWorkspaceName,
+  featureSupport,
+  normalizeWorkspace,
+  serverProtocolLevel,
 } from "@pty-server/protocol";
 
 test("protocol request schemas preserve the public request contract", () => {
   assert.equal(Value.Check(CreateWorkspaceRequestSchema, { path: "/tmp", ignored: true }), true);
   assert.equal(Value.Check(CreateWorkspaceRequestSchema, { path: "" }), false);
+  assert.equal(Value.Check(CreateWorkspaceRequestSchema, { path: "/tmp", kind: "runner", name: "shop" }), true);
+  assert.equal(Value.Check(CreateWorkspaceRequestSchema, { path: "/tmp", kind: "service" }), false);
+  assert.equal(Value.Check(CreateWorkspaceRequestSchema, { path: "/tmp", name: "" }), false);
+  assert.equal(Value.Check(CreateSessionRequestSchema, { cols: 80, rows: 24, cwd: "sub" }), true);
+  assert.equal(Value.Check(CreateSessionRequestSchema, { cols: 80, rows: 24, cwd: "" }), false);
 
   const validSession = {
     workspaceId: "workspace-1",
@@ -89,6 +98,12 @@ test("generated documents cover public HTTP and terminal-stream operations only"
   assert.deepEqual(jsonSchema(origins.post.responses["200"]), originsRef);
   assert.deepEqual(jsonSchema(origins.delete.responses["200"]), originsRef);
 
+  const errorRef = { $ref: "#/components/schemas/ErrorResponse" };
+  assert.deepEqual(jsonSchema(openapi.paths["/v1/sessions"].post.responses["409"]), errorRef);
+  const directories = openapi.paths["/v1/directories"].get;
+  assert.ok(directories.parameters.some((parameter) => parameter.name === "workspaceId" && parameter.in === "query"));
+  assert.deepEqual(jsonSchema(directories.responses["404"]), errorRef);
+
   const asyncapi = createAsyncApiDocument({ version: "0.1.0" });
   assert.equal(asyncapi.asyncapi, "3.1.0");
   assert.ok(asyncapi.channels.sessionAttach);
@@ -96,4 +111,26 @@ test("generated documents cover public HTTP and terminal-stream operations only"
   assert.equal(asyncapi.components.schemas.EventControl.anyOf[1].properties.ttl.minimum, 0);
   assert.equal(asyncapi.operations.receiveTerminalInput.action, "receive");
   assert.equal(asyncapi.operations.sendTerminalOutput.action, "send");
+});
+
+test("protocol feature gate tells supported, legacy and incompatible servers apart", () => {
+  assert.deepEqual(serverProtocolLevel({ protocol: 1 }), { major: 1, minor: 0 });
+  assert.deepEqual(serverProtocolLevel({ protocol: 1, protocolMinor: 4 }), { major: 1, minor: 4 });
+  assert.equal(featureSupport({ major: 1, minor: 0 }, "runners"), "legacy");
+  assert.equal(featureSupport({ major: 1, minor: 1 }, "runners"), "supported");
+  assert.equal(featureSupport({ major: 1, minor: 7 }, "runners"), "supported");
+  for (const major of [0, 2]) {
+    for (const minor of [0, 1, 7]) {
+      assert.equal(featureSupport({ major, minor }, "runners"), "incompatible", `${major}.${minor}`);
+    }
+  }
+});
+
+test("workspace normalisation fills the fields older servers omit", () => {
+  const legacy = { id: "workspace-1", path: "/srv/app/", realpath: "/srv/app", createdAt: 1 };
+  assert.deepEqual(normalizeWorkspace(legacy), { ...legacy, kind: "project", name: "app" });
+  assert.deepEqual(normalizeWorkspace({ ...legacy, kind: "runner", name: "shop" }), { ...legacy, kind: "runner", name: "shop" });
+  assert.equal(defaultWorkspaceName("/srv/app/"), "app");
+  assert.equal(defaultWorkspaceName("/"), "/");
+  assert.equal(defaultWorkspaceName("C:\\Users\\me"), "me");
 });

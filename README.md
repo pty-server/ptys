@@ -68,8 +68,8 @@ ptys server stop
 | `ptys server stop` | Stop a daemon. `--instance`, `--all` |
 | `ptys server status` | Show daemon status. `--instance`, `--json` |
 | `ptys server restart` | Restart a daemon. `--instance` |
-| `ptys start [cmd] [args...]` | Create a detached session. Omitting `cmd` starts the server user's default shell. `--instance`, `--server`, `--name`, `--cwd`, `--env K=V`, `--size WxH`, `--follow-size`, `--token` |
-| `ptys run [cmd] [args...]` | Create a session and attach to it. Omitting `cmd` starts the server user's default shell. `--instance`, `--server`, `--name`, `--cwd`, `--env K=V`, `--size WxH`, `--follow-size`, `--lossy`, `--token` |
+| `ptys start [cmd] [args...]` | Create a detached session. Omitting `cmd` starts the server user's default shell. `--instance`, `--server`, `--name`, `--workspace`, `--cwd`, `--env K=V`, `--size WxH`, `--follow-size`, `--token` |
+| `ptys run [cmd] [args...]` | Create a session and attach to it. Omitting `cmd` starts the server user's default shell. `--instance`, `--server`, `--name`, `--workspace`, `--cwd`, `--env K=V`, `--size WxH`, `--follow-size`, `--lossy`, `--token` |
 | `ptys list` | List sessions. `--instance`, `--server`, `--token`, `--json` |
 | `ptys kill <id>` | Stop a session by ID, ID prefix, or name. `--instance`, `--server`, `--token`, `--signal` |
 | `ptys rename <id> <name>` | Change a session name. `--instance`, `--server`, `--token` |
@@ -81,7 +81,9 @@ ptys server stop
 | `ptys config listen add/remove <addr>` | Bind or unbind a TCP address on a running server. Control socket only: `--instance`, `--json` |
 | `ptys attach <id>` | Attach by ID, ID prefix, or name. `--instance`, `--server`, `--read-only`, `--lossy`, `--token` |
 
-Without `--cwd`, a session starts in the server's working directory.
+Over the control socket, a session starts in the directory `ptys start` or `ptys run` is run from, and a relative `--cwd` resolves against it. Over `--server`, a session starts at its workspace root, and a relative `--cwd` resolves against that root.
+
+Without `--workspace`, sessions are grouped under the default runner workspace, rooted at the server user's home directory. `--workspace` takes a workspace id, name or id prefix; it only groups the session and never changes its directory. `start` and `run` need a server at protocol 1.1 or newer; after upgrading ptys, restart a daemon that is still running the old version.
 
 ### Instances and addresses
 

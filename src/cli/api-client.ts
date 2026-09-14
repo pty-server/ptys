@@ -1,4 +1,4 @@
-import type { CreateSessionRequest, DirectoryListing, ExecSessionRequest, ExecSessionResponse, Listener, ListenersResponse, ServerInfo, Session, Workspace } from "@pty-server/protocol";
+import type { CreateSessionRequest, CreateWorkspaceRequest, DirectoryListing, ExecSessionRequest, ExecSessionResponse, Listener, ListenersResponse, ServerInfo, Session, Workspace } from "@pty-server/protocol";
 import { describeTarget, sendRequest } from "./http.js";
 import type { ServerTarget } from "./target.js";
 
@@ -59,10 +59,10 @@ export class ApiClient {
     return response.listeners;
   }
 
-  async createWorkspace(path: string): Promise<Workspace> {
+  async createWorkspace(input: CreateWorkspaceRequest): Promise<Workspace> {
     return this.request<Workspace>("/v1/workspaces", {
       method: "POST",
-      body: { path },
+      body: input,
     });
   }
 
@@ -70,8 +70,9 @@ export class ApiClient {
     return this.request<Workspace[]>("/v1/workspaces");
   }
 
-  async listDirectories(path?: string, q?: string, cursor?: string): Promise<DirectoryListing> {
+  async listDirectories(path?: string, q?: string, cursor?: string, workspaceId?: string): Promise<DirectoryListing> {
     const params = new URLSearchParams();
+    if (workspaceId !== undefined) params.set("workspaceId", workspaceId);
     if (path !== undefined) params.set("path", path);
     if (q !== undefined) params.set("q", q);
     if (cursor !== undefined) params.set("cursor", cursor);

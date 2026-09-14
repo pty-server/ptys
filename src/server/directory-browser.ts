@@ -1,6 +1,6 @@
 import { accessSync, realpathSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { DirectoryEntry, DirectoryListing } from "@pty-server/protocol";
 
 const PAGE_SIZE = 100;
@@ -24,7 +24,7 @@ function compareEntries(left: DirectoryEntry, right: DirectoryEntry): number {
 
 function isWithin(path: string, root: string): boolean {
   const rel = relative(root, path);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+  return rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
 function entryFor(path: string): DirectoryEntry {
@@ -74,16 +74,23 @@ export class DirectoryUnavailableError extends Error {}
 export class DirectoryBrowser {
   constructor(private readonly roots: string[]) {}
 
-  list(path: string | undefined, q: string | undefined, cursorValue: string | undefined): DirectoryListing {
-    if (path === undefined) {
+  list(
+    path: string | undefined,
+    q: string | undefined,
+    cursorValue: string | undefined,
+    workspaceRoot?: string,
+  ): DirectoryListing {
+    const requested = path ?? workspaceRoot;
+    if (requested === undefined) {
       if (q !== undefined || cursorValue !== undefined) throw new DirectoryUnavailableError();
       return { breadcrumbs: [], entries: this.roots.map(entryFor) };
     }
+    const roots = workspaceRoot === undefined ? this.roots : [...this.roots, workspaceRoot];
 
     let current: string;
     try {
-      current = realpathSync(path);
-      if (!statSync(current).isDirectory() || !this.roots.some((root) => isWithin(current, root))) {
+      current = realpathSync(requested);
+      if (!statSync(current).isDirectory() || !roots.some((root) => isWithin(current, root))) {
         throw new Error("outside root");
       }
       accessSync(current, 0o5);
@@ -101,7 +108,7 @@ export class DirectoryBrowser {
         let resolved: string;
         try {
           resolved = realpathSync(child);
-          if (!statSync(resolved).isDirectory() || !this.roots.some((root) => isWithin(resolved, root))) continue;
+          if (!statSync(resolved).isDirectory() || !roots.some((root) => isWithin(resolved, root))) continue;
           accessSync(resolved, 0o5);
         } catch {
           continue;
@@ -123,7 +130,7 @@ export class DirectoryBrowser {
       ? encodeCursor({ v: 1, path: current, q: filter, after: [page.at(-1)!.name, page.at(-1)!.path] })
       : undefined;
 
-    const root = this.roots.filter((candidate) => isWithin(current, candidate)).sort((a, b) => b.length - a.length)[0]!;
+    const root = roots.filter((candidate) => isWithin(current, candidate)).sort((a, b) => b.length - a.length)[0]!;
     const breadcrumbs = [root];
     let ancestor = current;
     const segments: string[] = [];

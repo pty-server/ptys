@@ -31,6 +31,9 @@ test("directory browser is authenticated, CORS-enabled, paginated, and contained
   const outside = mkdtempSync(join(tmpdir(), "ptys-directory-outside-"));
   mkdirSync(join(root, "nested"));
   mkdirSync(join(root, ".hidden"));
+  mkdirSync(join(root, "..cache"));
+  const sibling = `${root}-other`;
+  mkdirSync(sibling);
   writeFileSync(join(root, "file.txt"), "not a directory");
   symlinkSync(outside, join(root, "escape"));
   symlinkSync(join(root, "missing"), join(root, "broken"));
@@ -59,6 +62,7 @@ test("directory browser is authenticated, CORS-enabled, paginated, and contained
   const all = await api(handle.baseUrl, `/v1/directories?path=${encodeURIComponent(root)}`, token);
   const names = all.body.entries.map((entry) => entry.name);
   assert.ok(names.includes(".hidden"));
+  assert.ok(names.includes("..cache"));
   assert.ok(names.includes("nested"));
   assert.ok(!names.includes("file.txt"));
   assert.ok(!names.includes("escape"));
@@ -72,6 +76,49 @@ test("directory browser is authenticated, CORS-enabled, paginated, and contained
 
   const escaped = await api(handle.baseUrl, `/v1/directories?path=${encodeURIComponent(join(root, "..", basename(outside)))}`, token);
   assert.deepEqual(escaped, { status: 400, headers: escaped.headers, body: { error: "directory unavailable" } });
+
+  const siblingPrefix = await api(handle.baseUrl, `/v1/directories?path=${encodeURIComponent(sibling)}`, token);
+  assert.deepEqual(siblingPrefix, { status: 400, headers: siblingPrefix.headers, body: { error: "directory unavailable" } });
+});
+
+test("workspace-scoped browsing starts at the workspace root, even outside the browse roots", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "ptys-directory-browse-root-"));
+  const workspaceRoot = mkdtempSync(join(tmpdir(), "ptys-directory-workspace-"));
+  mkdirSync(join(workspaceRoot, "inner"));
+  mkdirSync(join(workspaceRoot, "other"));
+  const token = "scoped-browser-token";
+  const handle = await startServer(t, ["--token", token, "--browse-root", root]);
+  const created = await fetch(`${handle.baseUrl}/v1/workspaces`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ path: workspaceRoot }),
+  });
+  assert.equal(created.status, 200);
+  const { id } = await created.json();
+
+  const scoped = await api(handle.baseUrl, `/v1/directories?workspaceId=${id}`, token);
+  assert.equal(scoped.status, 200);
+  assert.equal(scoped.body.current.path, realpathSync(workspaceRoot));
+  assert.deepEqual(scoped.body.breadcrumbs.map((entry) => entry.path), [realpathSync(workspaceRoot)]);
+  assert.deepEqual(scoped.body.entries.map((entry) => entry.name), ["inner", "other"]);
+
+  const filtered = await api(handle.baseUrl, `/v1/directories?workspaceId=${id}&q=inn`, token);
+  assert.equal(filtered.status, 200);
+  assert.deepEqual(filtered.body.entries.map((entry) => entry.name), ["inner"]);
+
+  const nested = await api(handle.baseUrl, `/v1/directories?workspaceId=${id}&path=${encodeURIComponent(join(workspaceRoot, "inner"))}`, token);
+  assert.equal(nested.status, 200);
+  assert.equal(nested.body.current.path, realpathSync(join(workspaceRoot, "inner")));
+
+  const roots = await api(handle.baseUrl, "/v1/directories", token);
+  assert.deepEqual(roots.body.entries, [{ name: basename(root), path: realpathSync(root) }]);
+
+  const unscoped = await api(handle.baseUrl, `/v1/directories?path=${encodeURIComponent(workspaceRoot)}`, token);
+  assert.equal(unscoped.status, 400);
+
+  const unknown = await api(handle.baseUrl, "/v1/directories?workspaceId=missing", token);
+  assert.equal(unknown.status, 404);
+  assert.deepEqual(unknown.body, { error: "workspace not found" });
 });
 
 test("directory browser defaults to the server user's home directory", async (t) => {

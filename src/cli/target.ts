@@ -7,6 +7,7 @@ import { resolveToken } from "./token.js";
 export interface ServerTarget {
   baseUrl: string;
   socketPath?: string;
+  instance?: string;
   token?: string;
 }
 
@@ -48,7 +49,7 @@ export function resolveTarget(options: TargetOptions): ServerTarget {
         : `\nptys: ignored ${rejected.join(", ")}: not a socket owned by you inside a private directory`),
     );
   }
-  return { baseUrl: localBaseUrl(instance), socketPath };
+  return { baseUrl: localBaseUrl(instance), socketPath, instance };
 }
 
 export function resolveInstance(flagValue?: string): string {

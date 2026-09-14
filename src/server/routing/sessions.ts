@@ -1,10 +1,16 @@
-import { CreateSessionRequestSchema, ExecSessionRequestSchema, SignalSessionRequestSchema, UpdateSessionRequestSchema } from "@pty-server/protocol";
+import { CreateSessionRequestSchema, ExecSessionRequestSchema, SignalSessionRequestSchema, UpdateSessionRequestSchema, type Workspace } from "@pty-server/protocol";
 import { Value } from "@sinclair/typebox/value";
 import type { EventHub } from "../event-hub.js";
 import { ExecBusyError, type ExecRunner } from "../exec.js";
 import { resolveLiveCwd } from "../proc-cwd.js";
 import type { SessionManager } from "../session-manager.js";
-import type { WorkspaceManager } from "../workspace-manager.js";
+import {
+  DirectoryNotFoundError,
+  NotADirectoryError,
+  resolveSessionCwd,
+  WorkspaceRootUnavailableError,
+  type WorkspaceManager,
+} from "../workspace-manager.js";
 import { describeInvalidBody, readJsonBody, registerRoute, sendEmpty, sendError, sendJson, type HttpRouter } from "./utils.js";
 
 export function registerSessionRoutes(
@@ -23,16 +29,33 @@ export function registerSessionRoutes(
       sendError(response, 400, describeInvalidBody(CreateSessionRequestSchema, body, "cols and rows are required"));
       return;
     }
-    const workspace = body.workspaceId === undefined
-      ? dependencies.workspaceManager.getOrCreateDefault()
-      : dependencies.workspaceManager.get(body.workspaceId);
+    let workspace: Workspace | undefined;
+    try {
+      workspace = body.workspaceId === undefined
+        ? dependencies.workspaceManager.getOrCreateDefault()
+        : dependencies.workspaceManager.get(body.workspaceId);
+    } catch (error) {
+      if (!(error instanceof WorkspaceRootUnavailableError)) throw error;
+      sendError(response, 409, "the default workspace root, the server user's home directory, is unavailable; pass workspaceId");
+      return;
+    }
     if (workspace === undefined) {
       sendError(response, 404, "workspace not found");
       return;
     }
+    let cwd: string;
+    try {
+      cwd = resolveSessionCwd(workspace, body.cwd);
+    } catch (error) {
+      if (error instanceof WorkspaceRootUnavailableError) sendError(response, 409, "workspace root no longer exists; pass cwd");
+      else if (error instanceof NotADirectoryError) sendError(response, 400, "cwd is not a directory");
+      else if (error instanceof DirectoryNotFoundError) sendError(response, 400, "cwd does not exist");
+      else throw error;
+      return;
+    }
     const session = dependencies.sessionManager.create({
       workspaceId: workspace.id,
-      cwd: workspace.realpath,
+      cwd,
       cmd: body.cmd ?? dependencies.defaultShell,
       args: body.args,
       env: body.env,

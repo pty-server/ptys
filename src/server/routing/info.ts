@@ -1,5 +1,5 @@
 import { userInfo } from "node:os";
-import { PROTOCOL_VERSION, type ServerInfo } from "@pty-server/protocol";
+import { PROTOCOL_MINOR, PROTOCOL_VERSION, type ServerInfo } from "@pty-server/protocol";
 import { VERSION } from "../../version.js";
 import type { SessionManager } from "../session-manager.js";
 import type { WorkspaceManager } from "../workspace-manager.js";
@@ -19,6 +19,7 @@ export function registerInfoRoutes(
     const info: ServerInfo = {
       version: VERSION,
       protocol: PROTOCOL_VERSION,
+      protocolMinor: PROTOCOL_MINOR,
       serverId: dependencies.serverId,
       uptime: Date.now() - dependencies.startedAt,
       sessions: dependencies.sessionManager.list().length,

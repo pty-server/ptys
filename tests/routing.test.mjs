@@ -88,9 +88,8 @@ test("HTTP router decodes session parameters and keeps route matching exact", as
 test("a listed session identifies its process, and stops claiming one once it exits", async (t) => {
   const port = pickPort();
   const token = "routing-introspection-token";
-  const handle = startPtysProcess(t, cliPath, ["server", "--listen", `127.0.0.1:${port}`, "--token", token], {
-    home: isolatedHome("ptys-routing-home-"),
-  });
+  const home = isolatedHome("ptys-routing-home-");
+  const handle = startPtysProcess(t, cliPath, ["server", "--listen", `127.0.0.1:${port}`, "--token", token], { home });
   await waitForListening(handle);
 
   const create = (body) => fetch(`http://127.0.0.1:${port}/v1/sessions`, {
@@ -110,12 +109,12 @@ test("a listed session identifies its process, and stops claiming one once it ex
 
   const live = listed.find((session) => session.id === running.id);
   assert.ok(Number.isInteger(live.pid) && live.pid > 0);
-  assert.equal(live.cwd, realpathSync(process.cwd()));
+  assert.equal(live.cwd, realpathSync(home));
   assert.equal(typeof live.process, "string");
 
   const finished = listed.find((session) => session.id === exiting.id);
   assert.ok(Number.isInteger(finished.pid) && finished.pid > 0, "pid stays meaningful as history");
-  assert.equal(finished.cwd, realpathSync(process.cwd()));
+  assert.equal(finished.cwd, realpathSync(home));
   assert.equal(finished.process, undefined, "there is no foreground process once the session has exited");
 });
 

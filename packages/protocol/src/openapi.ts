@@ -146,11 +146,12 @@ export function createOpenApiDocument({ version }: ApiDocumentOptions): Document
           summary: "List accessible directories",
           security: authenticated,
           parameters: [
-            { name: "path", in: "query", required: false, schema: { type: "string" }, description: "Directory to list; omitted to list browse roots." },
+            { name: "workspaceId", in: "query", required: false, schema: { type: "string" }, description: "Scope the listing to a workspace, whose root counts as an additional browse root." },
+            { name: "path", in: "query", required: false, schema: { type: "string" }, description: "Directory to list. When omitted, lists the browse roots, or the workspace root when `workspaceId` is given." },
             { name: "q", in: "query", required: false, schema: { type: "string" }, description: "Case-insensitive directory-name filter." },
             { name: "cursor", in: "query", required: false, schema: { type: "string" }, description: "Opaque pagination cursor returned by a prior response." },
           ],
-          responses: responses({ "200": { description: "Directory listing", ...json(ref("DirectoryListing")) } }, { ...commonErrors, "400": "Directory is unavailable or the query is invalid" }),
+          responses: responses({ "200": { description: "Directory listing", ...json(ref("DirectoryListing")) } }, { ...commonErrors, "400": "Directory is unavailable or the query is invalid", "404": "Workspace not found" }),
         },
       },
       "/v1/workspaces": {
@@ -164,10 +165,11 @@ export function createOpenApiDocument({ version }: ApiDocumentOptions): Document
         post: {
           tags: ["Workspaces"],
           operationId: "createWorkspace",
-          summary: "Create or retrieve a workspace for a local path",
+          summary: "Create a workspace",
+          description: "Every call creates a new workspace, so several may share one directory. `kind` defaults to `project`.",
           security: authenticated,
           requestBody: { required: true, ...json(ref("CreateWorkspaceRequest")) },
-          responses: responses({ "200": { description: "Workspace", ...json(ref("Workspace")) } }, { ...commonErrors, "400": "Path is missing, does not exist, or is not a directory" }),
+          responses: responses({ "200": { description: "Workspace", ...json(ref("Workspace")) } }, { ...commonErrors, "400": "Path is missing, relative, does not exist, or is not a directory" }),
         },
       },
       "/v1/sessions": {
@@ -183,10 +185,15 @@ export function createOpenApiDocument({ version }: ApiDocumentOptions): Document
           tags: ["Sessions"],
           operationId: "createSession",
           summary: "Create a terminal session",
-          description: "When omitted, `cmd` defaults to the server user's shell. `workspaceId` defaults to a workspace rooted at the server working directory.",
+          description: "When omitted, `cmd` defaults to the server user's shell, `workspaceId` to the default runner workspace rooted at the server user's home directory, and `cwd` to the workspace root.",
           security: authenticated,
           requestBody: { required: true, ...json(ref("CreateSessionRequest")) },
-          responses: responses({ "200": { description: "Session", ...json(ref("Session")) } }, { ...commonErrors, "400": "Invalid session request", "404": "Workspace not found" }),
+          responses: responses({ "200": { description: "Session", ...json(ref("Session")) } }, {
+            ...commonErrors,
+            "400": "Invalid session request, or cwd does not exist or is not a directory",
+            "404": "Workspace not found",
+            "409": "Workspace root unavailable",
+          }),
         },
       },
       "/v1/sessions/{id}": {

@@ -1,10 +1,37 @@
-import type { Session } from "@pty-server/protocol";
 import type { ApiClient } from "./api-client.js";
 
-function describeCandidates(sessions: Session[]): string {
-  return sessions
-    .map((session) => `${session.id.slice(0, 8)}${session.name ? ` (${session.name})` : ""}`)
+type SelectorStep = "id-prefix" | "name";
+
+interface Selectable {
+  id: string;
+  name?: string;
+}
+
+function describeCandidates(items: Selectable[]): string {
+  return items
+    .map((item) => `${item.id.slice(0, 8)}${item.name ? ` (${item.name})` : ""}`)
     .join(", ");
+}
+
+function selectByIdOrName<T extends Selectable>(items: T[], selector: string, label: string, order: SelectorStep[]): T {
+  const exact = items.find((item) => item.id === selector);
+  if (exact) {
+    return exact;
+  }
+
+  for (const step of order) {
+    const matches = step === "name"
+      ? items.filter((item) => item.name === selector)
+      : items.filter((item) => selector.length > 0 && item.id.startsWith(selector));
+    if (matches.length === 1) {
+      return matches[0];
+    }
+    if (matches.length > 1) {
+      throw new Error(`Ambiguous ${label} ${step === "name" ? "name" : "id prefix"} "${selector}": ${describeCandidates(matches)}`);
+    }
+  }
+
+  throw new Error(`No ${label} matches "${selector}"`);
 }
 
 export async function resolveSessionId(
@@ -12,27 +39,9 @@ export async function resolveSessionId(
   workspaceId: string | undefined,
   idPrefixOrName: string,
 ): Promise<string> {
-  const sessions = await client.listSessions(workspaceId);
-  const exact = sessions.find((session) => session.id === idPrefixOrName);
-  if (exact) {
-    return exact.id;
-  }
+  return selectByIdOrName(await client.listSessions(workspaceId), idPrefixOrName, "session", ["id-prefix", "name"]).id;
+}
 
-  const prefixMatches = sessions.filter((session) => session.id.startsWith(idPrefixOrName));
-  if (prefixMatches.length === 1) {
-    return prefixMatches[0].id;
-  }
-  if (prefixMatches.length > 1) {
-    throw new Error(`Ambiguous session id prefix "${idPrefixOrName}": ${describeCandidates(prefixMatches)}`);
-  }
-
-  const nameMatches = sessions.filter((session) => session.name === idPrefixOrName);
-  if (nameMatches.length === 1) {
-    return nameMatches[0].id;
-  }
-  if (nameMatches.length > 1) {
-    throw new Error(`Ambiguous session name "${idPrefixOrName}": ${describeCandidates(nameMatches)}`);
-  }
-
-  throw new Error(`No session matches "${idPrefixOrName}"`);
+export async function resolveWorkspaceId(client: ApiClient, idNameOrPrefix: string): Promise<string> {
+  return selectByIdOrName(await client.listWorkspaces(), idNameOrPrefix, "workspace", ["name", "id-prefix"]).id;
 }

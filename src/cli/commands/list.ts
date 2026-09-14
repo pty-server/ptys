@@ -1,4 +1,4 @@
-import type { Session, Workspace } from "@pty-server/protocol";
+import type { Session } from "@pty-server/protocol";
 import { ClientCommand, type ClientOptions } from "../client-command.js";
 import { JSON_OPTION, type CommandContext, type OptionSpec } from "../command.js";
 
@@ -17,14 +17,13 @@ function stripControlCharacters(value: string): string {
   return value.replace(/[\u0000-\u001F\u007F-\u009F]/g, "");
 }
 
-function printTable(sessions: Session[], workspaces: Workspace[]): void {
-  const directories = new Map(workspaces.map((workspace) => [workspace.id, workspace.realpath]));
+function printTable(sessions: Session[]): void {
   const rows = sessions.map((session) =>
     [
       session.id.slice(0, 8),
       session.name ?? "",
       [session.cmd, ...session.args].join(" "),
-      directories.get(session.workspaceId) ?? "(unavailable)",
+      session.cwd,
       status(session),
     ].map(stripControlCharacters),
   );
@@ -53,6 +52,6 @@ export class ListCommand extends ClientCommand<[], ListCommandOptions> {
       return;
     }
 
-    printTable(sessions, await client.listWorkspaces());
+    printTable(sessions);
   }
 }

@@ -4,10 +4,17 @@ const requestObjectOptions = { additionalProperties: true };
 
 export const PROTOCOL_VERSION = 1;
 
+export const PROTOCOL_MINOR = 1;
+
 export const PositiveIntegerSchema = Type.Integer({ minimum: 1 });
+
+export const WorkspaceKindSchema = Type.Union([Type.Literal("project"), Type.Literal("runner")]);
+export type WorkspaceKind = Static<typeof WorkspaceKindSchema>;
 
 export const WorkspaceSchema = Type.Object({
   id: Type.String(),
+  kind: WorkspaceKindSchema,
+  name: Type.String(),
   path: Type.String(),
   realpath: Type.String(),
   createdAt: Type.Number(),
@@ -57,6 +64,10 @@ export type Session = Static<typeof SessionSchema>;
 export const ServerInfoSchema = Type.Object({
   version: Type.String(),
   protocol: Type.Integer(),
+  protocolMinor: Type.Optional(Type.Integer({
+    minimum: 0,
+    description: "Additive protocol revision within `protocol`. Absent on servers predating the field, which count as 0.",
+  })),
   serverId: Type.String(),
   uptime: Type.Number(),
   sessions: Type.Integer(),
@@ -74,12 +85,18 @@ export const ErrorResponseSchema = Type.Object({
 export type ErrorResponse = Static<typeof ErrorResponseSchema>;
 
 export const CreateWorkspaceRequestSchema = Type.Object({
-  path: Type.String({ minLength: 1 }),
+  path: Type.String({ minLength: 1, description: "Absolute path of the workspace root." }),
+  kind: Type.Optional(WorkspaceKindSchema),
+  name: Type.Optional(Type.String({ minLength: 1, description: "Defaults to the last segment of the root's realpath." })),
 }, { $id: "CreateWorkspaceRequest", ...requestObjectOptions });
 export type CreateWorkspaceRequest = Static<typeof CreateWorkspaceRequestSchema>;
 
 export const CreateSessionRequestSchema = Type.Object({
   workspaceId: Type.Optional(Type.String()),
+  cwd: Type.Optional(Type.String({
+    minLength: 1,
+    description: "Starting directory: absolute, or relative to the workspace root. Defaults to the workspace root.",
+  })),
   cmd: Type.Optional(Type.String({ minLength: 1 })),
   args: Type.Optional(Type.Array(Type.String())),
   env: Type.Optional(StringRecordSchema),

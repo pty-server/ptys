@@ -1,13 +1,17 @@
+import { isAbsolute, resolve } from "node:path";
 import { ApiClient } from "../api-client.js";
-import { resolveTarget } from "../target.js";
+import { resolveTarget, type ServerTarget } from "../target.js";
 import type { Session } from "@pty-server/protocol";
 import { ClientCommand, type ClientOptions } from "../client-command.js";
 import { appendValue, type CommandContext, type OptionSpec } from "../command.js";
+import { requireFeature } from "../protocol-gate.js";
+import { resolveWorkspaceId } from "../session-resolver.js";
 
 export function sessionOptions(): OptionSpec[] {
   return [
     { flags: "--name <name>", description: "session name" },
-    { flags: "--cwd <dir>", description: "starting directory" },
+    { flags: "--workspace <workspace>", description: "workspace id, name or id prefix to group the session under (default: the default runner)" },
+    { flags: "--cwd <dir>", description: "starting directory, relative to this directory over the control socket or to the workspace root over --server" },
     { flags: "--env <k=v>", description: "environment variable", coerce: appendValue, default: [] },
     { flags: "--size <WxH>", description: "initial terminal size, e.g. 120x40" },
     { flags: "--follow-size", description: "session size follows the min size across attached read-write clients (old tmux-style min-dims arbitration)" },
@@ -16,6 +20,7 @@ export function sessionOptions(): OptionSpec[] {
 
 export interface SessionCreationOptions extends ClientOptions {
   name?: string;
+  workspace?: string;
   cwd?: string;
   env: string[];
   size?: string;
@@ -51,6 +56,19 @@ function parseSize(value: string): { cols: number; rows: number } {
   return { cols, rows };
 }
 
+function sessionCwd(target: ServerTarget, cwd: string | undefined): string | undefined {
+  if (target.socketPath === undefined || (cwd !== undefined && isAbsolute(cwd))) {
+    return cwd;
+  }
+  let current: string;
+  try {
+    current = process.cwd();
+  } catch {
+    throw new Error("ptys: current directory no longer exists; pass --cwd");
+  }
+  return resolve(current, cwd ?? ".");
+}
+
 export class StartCommand extends ClientCommand<[string | undefined, string[]], StartCommandOptions> {
   readonly name = "start [cmd] [args...]";
   readonly description = "create a session without attaching to it";
@@ -74,21 +92,24 @@ export async function createSessionForCommand(
 ): Promise<Session> {
   const [cmd, ...args] = commandAndArgs;
 
-  const client = new ApiClient(resolveTarget(options));
-  const workspaceId = options.cwd === undefined
-    ? undefined
-    : (await client.createWorkspace(options.cwd)).id;
+  const target = resolveTarget(options);
+  const cwd = sessionCwd(target, options.cwd);
   const { cols, rows } = options.size !== undefined ? parseSize(options.size) : fallbackSize;
-  const session = await client.createSession({
+  const env = parseEnvironment(options.env);
+  const client = new ApiClient(target);
+  await requireFeature(client, target, "runners");
+  const workspaceId = options.workspace === undefined
+    ? undefined
+    : await resolveWorkspaceId(client, options.workspace);
+  return client.createSession({
     workspaceId,
+    cwd,
     cmd,
     args,
-    env: parseEnvironment(options.env),
+    env,
     cols,
     rows,
     name: options.name,
     followSize: options.followSize,
   });
-
-  return session;
 }

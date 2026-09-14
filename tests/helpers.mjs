@@ -79,8 +79,8 @@ export async function getPort(host = "127.0.0.1") {
   return reservation.port;
 }
 
-export function spawnPtys(cliPath, args, { home = isolatedHome(), env = {}, stdio = ["ignore", "pipe", "pipe"] } = {}) {
-  return spawn(process.execPath, [cliPath, ...args], { stdio, env: ptysEnvironment(home, env) });
+export function spawnPtys(cliPath, args, { home = isolatedHome(), env = {}, cwd, stdio = ["ignore", "pipe", "pipe"] } = {}) {
+  return spawn(process.execPath, [cliPath, ...args], { stdio, cwd, env: ptysEnvironment(home, env) });
 }
 
 export function captureProcess(t, proc) {
@@ -102,9 +102,9 @@ export function waitForListening(handle, timeoutMs = 5000) {
   return waitFor(() => (handle.stdout.includes("listening") ? handle : undefined), timeoutMs);
 }
 
-export function runCli(cliPath, args, { home = isolatedHome(), env = {} } = {}) {
+export function runCli(cliPath, args, { home = isolatedHome(), env = {}, cwd } = {}) {
   return new Promise((resolve) => {
-    const proc = spawnPtys(cliPath, args, { home, env });
+    const proc = spawnPtys(cliPath, args, { home, env, cwd });
     let stdout = "";
     let stderr = "";
     proc.stdout.on("data", (chunk) => (stdout += chunk.toString()));
