@@ -10,6 +10,8 @@ import { isLoopbackHost } from "./auth.js";
 import { getOrCreateIdentity } from "./identity.js";
 import { createRequestHandler, type ServerServices } from "./routing/dispatcher.js";
 import { bridgeSessionEvents } from "./session-events.js";
+import { EndpointTracker } from "./endpoints/endpoint-tracker.js";
+import { createListenerScanner } from "./endpoints/proc-listeners.js";
 import { SessionManager } from "./session-manager.js";
 import { validateServerOptions, type ListenAddress } from "./server-options.js";
 import { ListenerManager, type PublicListenerFactory } from "./listener-manager.js";
@@ -85,6 +87,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
   const sessionManager = new SessionManager({ scrollback, maxClosedSessions, eventEndpoint: eventEndpoint(socketPath, listen) });
   const eventHub = new EventHub();
   const attachRegistry = new AttachRegistry();
+  const endpointTracker = new EndpointTracker(sessionManager, createListenerScanner());
   bridgeSessionEvents(sessionManager, eventHub);
 
   const exec = disableExec ? undefined : new ExecRunner();
@@ -96,6 +99,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
     origins,
     directoryBrowser,
     eventHub,
+    endpointTracker,
     defaultShell: resolveDefaultShell(options.shell),
     capabilities: exec === undefined ? [] : ["exec"],
     ...(exec === undefined ? {} : { exec }),
@@ -165,6 +169,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Sta
     serverId,
     ...(socketPath === undefined ? {} : { controlSocketPath: socketPath }),
     close: async () => {
+      endpointTracker.close();
       sessionManager.shutdown();
       eventHub.close();
       await releaseTransports();

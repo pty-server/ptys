@@ -1,6 +1,7 @@
 import type { Command } from "commander";
 import { AttachCommand } from "./attach.js";
 import { BridgeCommand } from "./bridge.js";
+import { EndpointCommand } from "./endpoint.js";
 import { EventListenerCommand } from "./event-listener.js";
 import { EventCommand } from "./event.js";
 import { KillCommand } from "./kill.js";
@@ -25,6 +26,7 @@ export const COMMANDS: { register(program: Command): void }[] = [
   new RenameCommand(),
   new EventCommand(),
   new EventListenerCommand(),
+  new EndpointCommand(),
   new OriginListCommand(),
   new OriginAllowCommand(),
   new OriginRemoveCommand(),

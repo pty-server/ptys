@@ -11,6 +11,12 @@ export function bridgeSessionEvents(sessionManager: SessionManager, eventHub: Ev
       data: { title },
     }));
 
+    session.onEndpointsChange((endpoints) => eventHub.publish({
+      sessionId: session.id,
+      type: "session.endpoints",
+      data: { endpoints },
+    }));
+
     session.onExit((exited) => {
       eventHub.publish({
         sessionId: session.id,

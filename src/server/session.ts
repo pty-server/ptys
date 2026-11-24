@@ -3,8 +3,9 @@ import { createRequire } from "node:module";
 import { spawn, type IPty } from "node-pty";
 import type { Terminal as TerminalType } from "@xterm/headless";
 import type { SerializeAddon as SerializeAddonType } from "@xterm/addon-serialize";
-import type { Session as SessionWire } from "@pty-server/protocol";
+import type { SessionEndpoint, Session as SessionWire } from "@pty-server/protocol";
 import { verifyToken } from "./auth.js";
+import { SESSION_ID_VARIABLE } from "./endpoints/proc-listeners.js";
 import { MouseEncodingModes } from "./mouse-encoding.js";
 
 const require = createRequire(import.meta.url);
@@ -25,6 +26,7 @@ export interface Session {
   readonly pid: number;
   readonly cwd: string;
   readonly exited: SessionWire["exited"];
+  readonly endpoints: readonly SessionEndpoint[];
   markAttached(): void;
   write(data: string | Buffer): void;
   resize(cols: number, rows: number): void;
@@ -32,7 +34,9 @@ export interface Session {
   rename(name: string): void;
   move(workspaceId: string): void;
   verifyEventToken(token: string | undefined): boolean;
+  setEndpoints(endpoints: SessionEndpoint[]): void;
   onTitleChange(callback: (title: string) => void): () => void;
+  onEndpointsChange(callback: (endpoints: readonly SessionEndpoint[]) => void): () => void;
   onData(callback: (chunk: string, seq: number) => void): () => void;
   onExit(callback: (event: { code: number; signal?: number; at: number }) => void): () => void;
   readonly currentSeq: number;
@@ -72,6 +76,7 @@ export class PtySession implements Session {
   readonly pty: IPty;
   exited: SessionWire["exited"];
   everAttached = false;
+  endpoints: readonly SessionEndpoint[] = [];
   private readonly eventToken?: string;
 
   private readonly term: TerminalType;
@@ -81,6 +86,7 @@ export class PtySession implements Session {
   private readonly dataCallbacks = new Set<(chunk: string, seq: number) => void>();
   private readonly exitCallbacks = new Set<(event: { code: number; signal?: number; at: number }) => void>();
   private readonly titleCallbacks = new Set<(title: string) => void>();
+  private readonly endpointCallbacks = new Set<(endpoints: readonly SessionEndpoint[]) => void>();
 
   constructor(options: PtySessionOptions) {
     this.id = options.id;
@@ -100,7 +106,7 @@ export class PtySession implements Session {
     const eventEnvironment = options.eventEndpoint !== undefined && options.eventToken !== undefined
       ? { PTYS_EVENT_ENDPOINT: `${options.eventEndpoint}?token=${encodeURIComponent(options.eventToken)}` }
       : {};
-    this.environment = { COLORTERM: "truecolor", TERM: "xterm-256color", ...parentEnvironment, ...this.env, ...eventEnvironment };
+    this.environment = { COLORTERM: "truecolor", TERM: "xterm-256color", ...parentEnvironment, ...this.env, [SESSION_ID_VARIABLE]: this.id, ...eventEnvironment };
     this.pty = spawn(this.cmd, this.args, {
       cwd: this.cwd,
       env: this.environment,
@@ -174,6 +180,11 @@ export class PtySession implements Session {
     this.everAttached = true;
   }
 
+  setEndpoints(endpoints: SessionEndpoint[]): void {
+    this.endpoints = endpoints;
+    for (const callback of this.endpointCallbacks) callback(endpoints);
+  }
+
   verifyEventToken(token: string | undefined): boolean {
     return this.eventToken !== undefined && verifyToken(token, this.eventToken);
   }
@@ -212,6 +223,11 @@ export class PtySession implements Session {
     return () => this.titleCallbacks.delete(callback);
   }
 
+  onEndpointsChange(callback: (endpoints: readonly SessionEndpoint[]) => void): () => void {
+    this.endpointCallbacks.add(callback);
+    return () => this.endpointCallbacks.delete(callback);
+  }
+
   get pid(): number {
     return this.pty.pid;
   }
@@ -241,6 +257,7 @@ export class PtySession implements Session {
       cwd: this.cwd,
       process: this.foregroundProcess,
       exited: this.exited,
+      endpoints: [...this.endpoints],
     };
   }
 }

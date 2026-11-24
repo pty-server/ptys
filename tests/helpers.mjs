@@ -44,6 +44,8 @@ export function ptysEnvironment(home, overrides = {}) {
     PTYS_INSTANCE: undefined,
     PTYS_SOCKET_DIR: undefined,
     XDG_RUNTIME_DIR: undefined,
+    PTYS_EVENT_ENDPOINT: undefined,
+    PTYS_SESSION_ID: undefined,
     ...overrides,
   };
 }

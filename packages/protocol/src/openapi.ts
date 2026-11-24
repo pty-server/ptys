@@ -10,6 +10,7 @@ import {
   OriginRequestSchema,
   OriginsResponseSchema,
   PublishEventRequestSchema,
+  ReportEndpointRequestSchema,
   ServerInfoSchema,
   SessionSchema,
   SignalSessionRequestSchema,
@@ -79,6 +80,7 @@ export function createOpenApiDocument({ version }: ApiDocumentOptions): Document
         ExecSessionResponse: ExecSessionResponseSchema,
         EventInput: EventInputSchema,
         PublishEventRequest: PublishEventRequestSchema,
+        ReportEndpointRequest: ReportEndpointRequestSchema,
         EventAccepted: EventAcceptedSchema,
         OriginRequest: OriginRequestSchema,
         OriginsResponse: OriginsResponseSchema,
@@ -107,6 +109,20 @@ export function createOpenApiDocument({ version }: ApiDocumentOptions): Document
             "202": { description: "Event accepted", ...json(ref("EventAccepted")) },
             "200": { description: "Request reply", ...json({ type: "object", required: ["event"], properties: { event: ref("EventInput") } }) },
           }, { "400": "Invalid event", "401": "Invalid event capability", "409": "No event subscriber or session exited", "504": "Event request timed out", "500": "Internal server error" }),
+        },
+      },
+      "/v1/events/endpoints": {
+        post: {
+          tags: ["Events"],
+          operationId: "reportSessionEndpoint",
+          summary: "Report a URL the session serves",
+          description: "Adds the URL to the session's `endpoints` as `reported`. Requires the per-session event capability injected as the `token` query parameter in `PTYS_EVENT_ENDPOINT`. Available from protocol minor 4.",
+          security: [{ eventCapability: [] }],
+          parameters: [{ name: "token", in: "query", required: true, schema: { type: "string" }, description: "Session event capability" }],
+          requestBody: { required: true, ...json(ref("ReportEndpointRequest")) },
+          responses: responses({
+            "204": { description: "Endpoint recorded" },
+          }, { "400": "Invalid URL", "401": "Invalid event capability", "409": "Session exited", "500": "Internal server error" }),
         },
       },
       "/v1/config/origins": {

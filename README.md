@@ -75,6 +75,7 @@ ptys server stop
 | `ptys rename <id> <name>` | Change a session name. `--instance`, `--server`, `--token` |
 | `ptys event <json>` | Emit an event from an application running in a session. `--request`, `--timeout` |
 | `ptys event-listener` | Print global session events as NDJSON. `--instance`, `--server`, `--token` |
+| `ptys endpoint <url>` | Report an http(s) URL the session serves, from inside the session. |
 | `ptys config origin list` | List origins currently allowed to make browser requests. `--instance`, `--server`, `--token`, `--json` |
 | `ptys config origin allow/remove <origin>` | Change the browser Origin allowlist immediately. `--instance`, `--server`, `--token`, `--json` |
 | `ptys config listen list` | List the addresses a running server is bound to. Control socket only: `--instance`, `--json` |
@@ -237,9 +238,23 @@ ptys event --request --timeout 10 '{"type":"confirmation","data":{"ask":"continu
 ptys event-listener
 ```
 
-Every listener receives NDJSON envelopes containing `sessionId`, `type`, and `data`. Built-in events include `session.created` (the public session record), `session.title`, `session.updated`, and `session.exited` (with `{ code, signal?, at }`). Request events print only the first reply's `data`; `--timeout 0` waits indefinitely after a listener is connected.
+Every listener receives NDJSON envelopes containing `sessionId`, `type`, and `data`. Built-in events include `session.created` (the public session record), `session.title`, `session.updated`, `session.endpoints` (with `{ endpoints }`), and `session.exited` (with `{ code, signal?, at }`). Request events print only the first reply's `data`; `--timeout 0` waits indefinitely after a listener is connected.
 
 The companion GUI/native client project is called choux.
+
+## Endpoints
+
+Each session record carries `endpoints`: the network ports the session exposes, so a client can link to a dev server without attaching to it. Three sources feed it:
+
+- `output` - an http(s) URL naming this host (`localhost`, a loopback or wildcard address, or one of its own addresses), printed by the session.
+- `socket` - on Linux, a TCP port a process of the session listens on, including one that detached from the session's process tree. Every process inherits `PTYS_SESSION_ID`, which is how a detached one is still matched.
+- `reported` - a URL the application states itself, which wins over a printed one:
+
+```sh
+ptys endpoint https://localhost:8443/admin
+```
+
+Ports are checked 1, 2, 4, 8 and 16 seconds after a session starts, about a second after it prints output, and every 30 seconds otherwise. A port disappears after two checks in a row find it closed, and the list is cleared when the session exits. Every change is published as `session.endpoints`.
 
 ## API documentation
 

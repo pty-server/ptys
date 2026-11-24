@@ -69,7 +69,7 @@ export function createAsyncApiDocument({ version }: ApiDocumentOptions): Documen
       events: {
         address: "/v1/events",
         title: "Global event stream",
-        description: "Live global stream of custom and internal session events. Internal events include `session.created` (the public session record), `session.title`, `session.updated`, and `session.exited`; `session.updated` carries the changed `name` and `workspaceId` fields, and `session.exited` carries `{ code, signal?, at }` after the session exit state is set. Request events include `requestId` and `ttl`, the request lifetime in seconds (zero means no timeout); ordinary events include neither. The upgrade uses the same bearer-token and Origin policy as session attach.",
+        description: "Live global stream of custom and internal session events. Internal events include `session.created` (the public session record), `session.title`, `session.updated`, `session.endpoints` and `session.exited`; `session.updated` carries the changed `name` and `workspaceId` fields, `session.endpoints` carries `{ endpoints }`, the full list whenever it changes, and `session.exited` carries `{ code, signal?, at }` after the session exit state is set. Request events include `requestId` and `ttl`, the request lifetime in seconds (zero means no timeout); ordinary events include neither. The upgrade uses the same bearer-token and Origin policy as session attach.",
         bindings: { ws: { method: "GET" } },
         messages: {
           event: ref("#/components/messages/EventControl"),

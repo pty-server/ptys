@@ -4,6 +4,7 @@ export const PROTOCOL_FEATURES = {
   runners: 1,
   workspaceDelete: 2,
   sessionMove: 3,
+  sessionEndpoints: 4,
 } as const satisfies Record<string, number>;
 
 export type ProtocolFeature = keyof typeof PROTOCOL_FEATURES;

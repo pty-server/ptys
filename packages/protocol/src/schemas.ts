@@ -4,7 +4,7 @@ const requestObjectOptions = { additionalProperties: true };
 
 export const PROTOCOL_VERSION = 1;
 
-export const PROTOCOL_MINOR = 3;
+export const PROTOCOL_MINOR = 4;
 
 export const PositiveIntegerSchema = Type.Integer({ minimum: 1 });
 
@@ -41,6 +41,26 @@ export const SessionExitedSchema = Type.Object({
   at: Type.Number(),
 }, { $id: "SessionExited" });
 
+export const SessionEndpointSourceSchema = Type.Union([
+  Type.Literal("socket"),
+  Type.Literal("output"),
+  Type.Literal("reported"),
+], { description: "Where the URL came from: `reported` by `ptys endpoint`, printed in the session `output`, or only a listening `socket` with no URL." });
+export type SessionEndpointSource = Static<typeof SessionEndpointSourceSchema>;
+
+export const SessionEndpointSchema = Type.Object({
+  port: Type.Integer({ minimum: 1, maximum: 65535 }),
+  bind: Type.Array(Type.String(), {
+    description: "Addresses a process of the session listens on for this port. Empty while the port is known only from a URL.",
+  }),
+  url: Type.Optional(Type.String({
+    description: "URL as reported or printed. A loopback or wildcard host means the server host, so a remote client substitutes its own name for it.",
+  })),
+  source: SessionEndpointSourceSchema,
+  firstSeen: Type.Number(),
+}, { $id: "SessionEndpoint" });
+export type SessionEndpoint = Static<typeof SessionEndpointSchema>;
+
 export const StringRecordSchema = Type.Record(Type.String(), Type.String(), { $id: "StringRecord" });
 
 export const SessionSchema = Type.Object({
@@ -58,6 +78,9 @@ export const SessionSchema = Type.Object({
   cwd: Type.String(),
   process: Type.Optional(Type.String({ description: "Foreground process name, read live; absent once the session has exited." })),
   exited: Type.Optional(SessionExitedSchema),
+  endpoints: Type.Optional(Type.Array(SessionEndpointSchema, {
+    description: "Network endpoints the session exposes, in the order they were first seen. Cleared when the session exits. Available from protocol minor 4.",
+  })),
 }, { $id: "Session" });
 export type Session = Static<typeof SessionSchema>;
 
@@ -190,6 +213,11 @@ export const PublishEventRequestSchema = Type.Object({
   timeoutSeconds: Type.Optional(Type.Number({ minimum: 0, maximum: 300 })),
 }, { $id: "PublishEventRequest", ...requestObjectOptions });
 export type PublishEventRequest = Static<typeof PublishEventRequestSchema>;
+
+export const ReportEndpointRequestSchema = Type.Object({
+  url: Type.String({ minLength: 1, description: "An http or https URL the session serves." }),
+}, { $id: "ReportEndpointRequest", ...requestObjectOptions });
+export type ReportEndpointRequest = Static<typeof ReportEndpointRequestSchema>;
 
 export const EventAcceptedSchema = Type.Object({
   delivered: Type.Integer({ minimum: 0 }),

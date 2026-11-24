@@ -17,6 +17,10 @@ function stripControlCharacters(value: string): string {
   return value.replace(/[\u0000-\u001F\u007F-\u009F]/g, "");
 }
 
+function endpoints(session: Session): string {
+  return (session.endpoints ?? []).map((endpoint) => endpoint.url ?? `:${endpoint.port}`).join(" ");
+}
+
 function printTable(sessions: Session[]): void {
   const rows = sessions.map((session) =>
     [
@@ -25,9 +29,10 @@ function printTable(sessions: Session[]): void {
       [session.cmd, ...session.args].join(" "),
       session.cwd,
       status(session),
+      endpoints(session),
     ].map(stripControlCharacters),
   );
-  const headers = ["ID", "NAME", "COMMAND", "DIRECTORY", "STATUS"];
+  const headers = ["ID", "NAME", "COMMAND", "DIRECTORY", "STATUS", "ENDPOINTS"];
   const widths = headers.map((header, index) => Math.max(header.length, ...rows.map((row) => row[index].length)));
   const format = (row: string[]) => row.map((value, index) => value.padEnd(widths[index])).join("  ");
 

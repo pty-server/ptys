@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "ws";
-import { getPort, isolatedHome, spawnPtys, waitFor } from "./helpers.mjs";
+import { getPort, isolatedHome, runCli, spawnPtys, waitFor } from "./helpers.mjs";
 
 const projectRoot = fileURLToPath(new URL("..", import.meta.url));
 const cliPath = join(projectRoot, "dist", "cli.js");
@@ -259,4 +259,78 @@ test("ptys event and event-listener use the session endpoint and global stream",
     .find((value) => value.type === "cli.notification"));
   assert.deepEqual(event.type, "cli.notification");
   listener.kill();
+});
+
+function withPath(endpoint, pathname) {
+  const queryStart = endpoint.lastIndexOf("?");
+  const pathStart = endpoint.lastIndexOf("/v1/events");
+  return `${endpoint.slice(0, pathStart)}${pathname}${endpoint.slice(queryStart)}`;
+}
+
+function endpointEvents(seen, sessionId) {
+  return seen
+    .filter((message) => message.event.type === "session.endpoints" && message.event.sessionId === sessionId)
+    .map((message) => message.event.data.endpoints);
+}
+
+test("a printed URL and a reported URL reach the event stream and the session record, and exit clears them", async () => {
+  const seen = [];
+  const listener = await connectEvents((message) => seen.push(message));
+  const { session, endpoint } = await createSessionWithEndpoint(["sh", ["-c", "printf 'ready on http://localhost:43210/\\n'; sleep 20"]]);
+
+  const printed = await waitFor(() => endpointEvents(seen, session.id).find((endpoints) => endpoints.length === 1));
+  assert.deepEqual(printed.map(({ port, url, source, bind }) => ({ port, url, source, bind })), [
+    { port: 43210, url: "http://localhost:43210/", source: "output", bind: [] },
+  ]);
+
+  const command = spawnPtys(cliPath, ["endpoint", "https://localhost:43211/admin"], { home, env: { PTYS_EVENT_ENDPOINT: endpoint } });
+  assert.equal(await new Promise((resolve) => command.once("close", resolve)), 0);
+  const reported = await waitFor(() => endpointEvents(seen, session.id).find((endpoints) => endpoints.length === 2));
+  assert.deepEqual(reported.map(({ url, source }) => ({ url, source })), [
+    { url: "http://localhost:43210/", source: "output" },
+    { url: "https://localhost:43211/admin", source: "reported" },
+  ]);
+  const record = await api(`/v1/sessions/${session.id}`);
+  assert.deepEqual(record.body.endpoints, reported);
+
+  assert.equal((await postEvent(withPath(endpoint, "/v1/events/endpoints"), { url: "ftp://localhost/" })).status, 400);
+  assert.equal((await postEvent(withPath(endpoint, "/v1/events/endpoints").replace(/token=[^&]*/, "token=wrong"), { url: "http://localhost:1/" })).status, 401);
+
+  assert.equal((await api(`/v1/sessions/${session.id}`, { method: "DELETE" })).status, 204);
+  await waitFor(() => endpointEvents(seen, session.id).at(-1)?.length === 0 ? true : undefined);
+  listener.close();
+});
+
+test("ptys endpoint refuses to run outside a session and rejects a non-http URL", async () => {
+  const outside = await runCli(cliPath, ["endpoint", "http://localhost:1/"], { home });
+  assert.notEqual(outside.code, 0);
+  assert.match(outside.stderr, /must run inside a ptys session/);
+  const invalid = await runCli(cliPath, ["endpoint", "localhost:1"], { home, env: { PTYS_EVENT_ENDPOINT: "http://127.0.0.1:1/v1/events?token=x" } });
+  assert.notEqual(invalid.code, 0);
+  assert.match(invalid.stderr, /http or https URL/);
+});
+
+test("a silent port opened late by a process that left the session's tree is still attributed to it", { skip: process.platform !== "linux" }, async () => {
+  const port = await getPort();
+  const seen = [];
+  const listener = await connectEvents((message) => seen.push(message));
+  const server = `require('net').createServer().listen(${port}, '127.0.0.1'); setTimeout(() => process.exit(0), 8000)`;
+  const created = await api("/v1/sessions", {
+    method: "POST",
+    body: {
+      workspaceId,
+      cmd: "sh",
+      args: ["-c", `( ( sleep 1.5; exec "${process.execPath}" -e "${server}" ) & ); sleep 20`],
+      env: {},
+      cols: 80,
+      rows: 24,
+    },
+  });
+  assert.equal(created.status, 200);
+  const opened = await waitFor(() => endpointEvents(seen, created.body.id).find((endpoints) => endpoints.length === 1), 8000);
+  assert.deepEqual(opened.map(({ port: found, bind, source }) => ({ port: found, bind, source })), [
+    { port, bind: ["127.0.0.1"], source: "socket" },
+  ]);
+  assert.equal((await api(`/v1/sessions/${created.body.id}`, { method: "DELETE" })).status, 204);
+  listener.close();
 });

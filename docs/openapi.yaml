@@ -152,6 +152,41 @@ components:
               type: number
             at:
               type: number
+        endpoints:
+          description: Network endpoints the session exposes, in the order they were first seen. Cleared when the session exits. Available from protocol minor 4.
+          type: array
+          items:
+            $id: SessionEndpoint
+            type: object
+            required:
+              - port
+              - bind
+              - source
+              - firstSeen
+            properties:
+              port:
+                minimum: 1
+                maximum: 65535
+                type: integer
+              bind:
+                description: Addresses a process of the session listens on for this port. Empty while the port is known only from a URL.
+                type: array
+                items:
+                  type: string
+              url:
+                description: URL as reported or printed. A loopback or wildcard host means the server host, so a remote client substitutes its own name for it.
+                type: string
+              source:
+                description: "Where the URL came from: `reported` by `ptys endpoint`, printed in the session `output`, or only a listening `socket` with no URL."
+                anyOf:
+                  - const: socket
+                    type: string
+                  - const: output
+                    type: string
+                  - const: reported
+                    type: string
+              firstSeen:
+                type: number
     ServerInfo:
       $id: ServerInfo
       type: object
@@ -353,6 +388,17 @@ components:
           minimum: 0
           maximum: 300
           type: number
+    ReportEndpointRequest:
+      $id: ReportEndpointRequest
+      additionalProperties: true
+      type: object
+      required:
+        - url
+      properties:
+        url:
+          minLength: 1
+          description: An http or https URL the session serves.
+          type: string
     EventAccepted:
       $id: EventAccepted
       type: object
@@ -476,6 +522,55 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "504":
           description: Event request timed out
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/events/endpoints:
+    post:
+      tags:
+        - Events
+      operationId: reportSessionEndpoint
+      summary: Report a URL the session serves
+      description: Adds the URL to the session's `endpoints` as `reported`. Requires the per-session event capability injected as the `token` query parameter in `PTYS_EVENT_ENDPOINT`. Available from protocol minor 4.
+      security:
+        - eventCapability: []
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema:
+            type: string
+          description: Session event capability
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReportEndpointRequest"
+      responses:
+        "204":
+          description: Endpoint recorded
+        "400":
+          description: Invalid URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Invalid event capability
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Session exited
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
           content:
             application/json:
               schema:

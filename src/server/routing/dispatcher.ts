@@ -2,6 +2,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import Router from "find-my-way";
 import { extractBearerToken, verifyToken } from "../auth.js";
 import type { DirectoryBrowser } from "../directory-browser.js";
+import { REPORT_ENDPOINT_PATH } from "../../endpoint-url.js";
+import type { EndpointTracker } from "../endpoints/endpoint-tracker.js";
 import { EVENTS_PATH, type EventHub } from "../event-hub.js";
 import type { ExecRunner } from "../exec.js";
 import type { ListenerManager, PublicListenerFactory } from "../listener-manager.js";
@@ -33,6 +35,7 @@ export interface ServerServices {
   workspaceManager: WorkspaceManager;
   sessionManager: SessionManager;
   eventHub: EventHub;
+  endpointTracker: EndpointTracker;
   origins: OriginAllowlist;
   directoryBrowser: DirectoryBrowser;
   serverId: string;
@@ -119,7 +122,7 @@ function createAuthGuard(listener: ListenerConfig): Guard {
   }
   return ({ request, response, method, pathname }) => {
     // Event publishing carries the session's own event token in the query, verified by the route.
-    if (method === "POST" && pathname === EVENTS_PATH) return false;
+    if (method === "POST" && (pathname === EVENTS_PATH || pathname === REPORT_ENDPOINT_PATH)) return false;
     if (verifyToken(extractBearerToken(request.headers.authorization), token)) return false;
     sendError(response, 401, "unauthorized");
     return true;

@@ -91,7 +91,7 @@ test("session creation without a workspace or command lands in the default runne
 
     const info = await getJson(port, "/v1/info");
     assert.equal(info.protocol, 1);
-    assert.equal(info.protocolMinor, 3);
+    assert.equal(info.protocolMinor, 4);
   });
 });
 
