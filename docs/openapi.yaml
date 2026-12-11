@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: ptys HTTP API
-  version: 0.3.0
+  version: 0.4.0
   description: HTTP control plane for ptys sessions. The terminal stream is documented separately in AsyncAPI.
   license:
     name: MIT
