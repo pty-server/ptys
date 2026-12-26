@@ -15,6 +15,7 @@ import type { WorkspaceManager } from "../workspace-manager.js";
 import { registerDaemonRoutes } from "./daemon.js";
 import { registerDirectoryRoutes } from "./directories.js";
 import { registerEventRoutes } from "./events.js";
+import { registerHistoryRoutes } from "./history.js";
 import { registerInfoRoutes } from "./info.js";
 import { registerListenerRoutes } from "./listeners.js";
 import { registerOriginRoutes } from "./origins.js";
@@ -156,6 +157,7 @@ function createRouter(services: ServerServices, listener: ListenerConfig): HttpR
   registerDirectoryRoutes(router, services);
   registerWorkspaceRoutes(router, services);
   registerSessionRoutes(router, services);
+  registerHistoryRoutes(router, services);
   return router;
 }
 

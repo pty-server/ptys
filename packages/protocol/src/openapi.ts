@@ -12,6 +12,12 @@ import {
   PublishEventRequestSchema,
   ReportEndpointRequestSchema,
   ServerInfoSchema,
+  SESSION_HISTORY_LIMITS,
+  SESSION_OUTPUT_LIMITS,
+  SessionHistoryBufferSchema,
+  SessionHistorySchema,
+  SessionOutputSchema,
+  SessionReadErrorSchema,
   SessionSchema,
   SignalSessionRequestSchema,
   UpdateSessionRequestSchema,
@@ -35,12 +41,19 @@ const errorResponse = (description: string): Document => ({
   ...json(ref("ErrorResponse")),
 });
 
+const sessionReadError = (description: string): Document => ({
+  description,
+  ...json(ref("SessionReadError")),
+});
+
 const responses = (success: Record<string, unknown>, errors: Record<string, string>): Document => ({
   ...success,
   ...Object.fromEntries(Object.entries(errors).map(([status, description]) => [status, errorResponse(description)])),
 });
 
 const authenticated = [{ bearerAuth: [] }];
+
+const sessionReadAccess = "Requires the same access as attaching to the session; the event token in `PTYS_EVENT_ENDPOINT` never grants it. Available from protocol minor 5.";
 
 export function createOpenApiDocument({ version }: ApiDocumentOptions): Document {
   const commonErrors = { "401": "Missing or invalid bearer token", "500": "Internal server error" };
@@ -82,6 +95,9 @@ export function createOpenApiDocument({ version }: ApiDocumentOptions): Document
         PublishEventRequest: PublishEventRequestSchema,
         ReportEndpointRequest: ReportEndpointRequestSchema,
         EventAccepted: EventAcceptedSchema,
+        SessionHistory: SessionHistorySchema,
+        SessionOutput: SessionOutputSchema,
+        SessionReadError: SessionReadErrorSchema,
         OriginRequest: OriginRequestSchema,
         OriginsResponse: OriginsResponseSchema,
       },
@@ -283,6 +299,60 @@ export function createOpenApiDocument({ version }: ApiDocumentOptions): Document
             "409": "Session has exited",
             "429": "Too many concurrent commands",
           }),
+        },
+      },
+      "/v1/sessions/{id}/history": {
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" }, description: "Session identifier" }],
+        get: {
+          tags: ["Sessions"],
+          operationId: "readSessionHistory",
+          summary: "Read a session's rendered history as plain text",
+          description: [
+            "Returns the newest lines of the terminal's scrollback and screen as they are displayed now: overwritten and erased text is gone, wrapped rows are joined, trailing blanks and the empty rows at the bottom of the screen are left out, and no control characters remain.",
+            `Limited to \`lines\` and ${SESSION_HISTORY_LIMITS.maxBytes} bytes of text, newest first; \`truncated\` tells when that left something out, and there is no way to page further back.`,
+            "Rows that a program rewrote in place after a long line had wrapped across them may still be joined. While a full-screen program has the alternate screen active, only that screen is returned, because it has no scrollback; `buffer=normal` returns the history behind it.",
+            "`cursor` marks the printed output this response covers, so reading `/v1/sessions/{id}/output` with it continues without a gap or a repeat.",
+            "Exited sessions can be read until they are removed.",
+            sessionReadAccess,
+          ].join(" "),
+          security: authenticated,
+          parameters: [
+            { name: "lines", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: SESSION_HISTORY_LIMITS.maxLines, default: SESSION_HISTORY_LIMITS.defaultLines }, description: "Most lines to return, counted after wrapped rows are joined." },
+            { name: "buffer", in: "query", required: false, schema: { ...SessionHistoryBufferSchema, default: "active" }, description: "`active` reads what is displayed, `normal` the normal buffer even while the alternate screen is active." },
+          ],
+          responses: {
+            ...responses({ "200": { description: "Rendered history", ...json(ref("SessionHistory")) } }, commonErrors),
+            "400": sessionReadError("Invalid lines or buffer (`invalid_request`)"),
+            "403": sessionReadError("A session event token was presented (`access_denied`)"),
+            "404": sessionReadError("Session never existed on this server run or was removed (`session_not_found`)"),
+          },
+        },
+      },
+      "/v1/sessions/{id}/output": {
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" }, description: "Session identifier" }],
+        get: {
+          tags: ["Sessions"],
+          operationId: "readSessionOutput",
+          summary: "Read what a session printed after a cursor as plain text",
+          description: [
+            "Returns the text the session printed, in the order it was printed, with escape sequences removed. Reads are consecutive: the text of a read followed by the text of a read from its `cursor` is exactly what one longer read would have returned, so a match may span two responses.",
+            "This is the printed stream, not the display. Rewritten text such as a progress bar is kept once per rewrite: a cursor that moves back or to another row starts a new line, and one that moves right leaves blanks, counted as if every character were one column wide. Repaints by full-screen programs therefore appear as fragments; use the rendered history for what is displayed. Text cleared from the screen stays readable here while it is retained.",
+            `The server retains about the last ${SESSION_OUTPUT_LIMITS.retainedBytes} bytes per session and returns at most ${SESSION_OUTPUT_LIMITS.maxBytes} bytes per response; while \`truncated\` is true, read again from the new \`cursor\`.`,
+            "Exited sessions can be read until they are removed.",
+            sessionReadAccess,
+          ].join(" "),
+          security: authenticated,
+          parameters: [
+            { name: "after", in: "query", required: false, schema: { type: "string" }, description: "Cursor from an earlier history or output response for this session. When omitted, reading starts at the oldest retained output." },
+          ],
+          responses: {
+            ...responses({ "200": { description: "Printed output", ...json(ref("SessionOutput")) } }, commonErrors),
+            "400": sessionReadError("The cursor is malformed (`invalid_cursor`)"),
+            "403": sessionReadError("A session event token was presented (`access_denied`)"),
+            "404": sessionReadError("Session never existed on this server run or was removed (`session_not_found`)"),
+            "409": sessionReadError("The cursor belongs to another session, or to a session of an earlier server run (`foreign_cursor`)"),
+            "410": sessionReadError("Output after the cursor is no longer retained (`expired_cursor`)"),
+          },
         },
       },
     },

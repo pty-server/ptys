@@ -73,6 +73,8 @@ test("generated documents cover public HTTP and terminal-stream operations only"
     "/v1/sessions",
     "/v1/sessions/{id}",
     "/v1/sessions/{id}/exec",
+    "/v1/sessions/{id}/history",
+    "/v1/sessions/{id}/output",
     "/v1/sessions/{id}/signal",
     "/v1/workspaces",
     "/v1/workspaces/{id}",
@@ -106,6 +108,17 @@ test("generated documents cover public HTTP and terminal-stream operations only"
   assert.ok(directories.parameters.some((parameter) => parameter.name === "workspaceId" && parameter.in === "query"));
   assert.deepEqual(jsonSchema(directories.responses["404"]), errorRef);
 
+  const readErrorRef = { $ref: "#/components/schemas/SessionReadError" };
+  const history = openapi.paths["/v1/sessions/{id}/history"].get;
+  assert.deepEqual(jsonSchema(history.responses["200"]), { $ref: "#/components/schemas/SessionHistory" });
+  const output = openapi.paths["/v1/sessions/{id}/output"].get;
+  assert.deepEqual(jsonSchema(output.responses["200"]), { $ref: "#/components/schemas/SessionOutput" });
+  for (const status of ["400", "403", "404", "409", "410"]) assert.deepEqual(jsonSchema(output.responses[status]), readErrorRef);
+  for (const operation of [history, output]) {
+    assert.deepEqual(operation.security, [{ bearerAuth: [] }]);
+    assert.deepEqual(jsonSchema(operation.responses["401"]), errorRef);
+  }
+
   const asyncapi = createAsyncApiDocument({ version: "0.1.0" });
   assert.equal(asyncapi.asyncapi, "3.1.0");
   assert.ok(asyncapi.channels.sessionAttach);
@@ -127,6 +140,8 @@ test("protocol feature gate tells supported, legacy and incompatible servers apa
   assert.equal(featureSupport({ major: 1, minor: 3 }, "sessionMove"), "supported");
   assert.equal(featureSupport({ major: 1, minor: 3 }, "sessionEndpoints"), "legacy");
   assert.equal(featureSupport({ major: 1, minor: 4 }, "sessionEndpoints"), "supported");
+  assert.equal(featureSupport({ major: 1, minor: 4 }, "sessionHistory"), "legacy");
+  assert.equal(featureSupport({ major: 1, minor: 5 }, "sessionHistory"), "supported");
   for (const major of [0, 2]) {
     for (const minor of [0, 1, 7]) {
       assert.equal(featureSupport({ major, minor }, "runners"), "incompatible", `${major}.${minor}`);

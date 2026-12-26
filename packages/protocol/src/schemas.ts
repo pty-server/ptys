@@ -4,7 +4,7 @@ const requestObjectOptions = { additionalProperties: true };
 
 export const PROTOCOL_VERSION = 1;
 
-export const PROTOCOL_MINOR = 4;
+export const PROTOCOL_MINOR = 5;
 
 export const PositiveIntegerSchema = Type.Integer({ minimum: 1 });
 
@@ -106,6 +106,65 @@ export const ErrorResponseSchema = Type.Object({
   error: Type.String(),
 }, { $id: "ErrorResponse" });
 export type ErrorResponse = Static<typeof ErrorResponseSchema>;
+
+export const SESSION_HISTORY_LIMITS = { defaultLines: 200, maxLines: 10_000, maxBytes: 1024 * 1024 } as const;
+export const SESSION_OUTPUT_LIMITS = { maxBytes: 256 * 1024, retainedBytes: 1024 * 1024 } as const;
+
+export const SessionHistoryBufferSchema = Type.Union([Type.Literal("active"), Type.Literal("normal")]);
+export type SessionHistoryBuffer = Static<typeof SessionHistoryBufferSchema>;
+
+const SessionReadProperties = {
+  sessionId: Type.String(),
+  cursor: Type.String({
+    description: "Opaque position in the session's printed output, right after everything this response covers. Pass it as `after` to read what came next.",
+  }),
+  alternateScreen: Type.Boolean({
+    description: "Whether a full-screen program such as vim or tmux has the alternate screen active.",
+  }),
+  exited: Type.Optional(SessionExitedSchema),
+};
+
+export const SessionHistorySchema = Type.Object({
+  ...SessionReadProperties,
+  lines: Type.Array(Type.String(), {
+    description: "Rendered lines, oldest first, with wrapped rows joined and trailing blanks removed.",
+  }),
+  truncated: Type.Boolean({
+    description: "True when the line or byte limit left out older lines. When the newest line alone exceeds the byte limit, only its end is returned.",
+  }),
+  oldestDropped: Type.Boolean({
+    description: "True once the session's oldest lines are gone because the scrollback overflowed or was cleared. Text erased from the screen is not counted.",
+  }),
+}, { $id: "SessionHistory" });
+export type SessionHistory = Static<typeof SessionHistorySchema>;
+
+export const SessionOutputSchema = Type.Object({
+  ...SessionReadProperties,
+  text: Type.String({ description: "Printed text, oldest first, with `\\n` as the only control character." }),
+  truncated: Type.Boolean({
+    description: "True when more output is already retained after `cursor`. While false on a session with `exited`, nothing more will follow.",
+  }),
+  oldestDropped: Type.Boolean({
+    description: "True once the start of the session's printed output is no longer retained.",
+  }),
+}, { $id: "SessionOutput" });
+export type SessionOutput = Static<typeof SessionOutputSchema>;
+
+export const SessionReadErrorCodeSchema = Type.Union([
+  Type.Literal("invalid_request"),
+  Type.Literal("invalid_cursor"),
+  Type.Literal("foreign_cursor"),
+  Type.Literal("expired_cursor"),
+  Type.Literal("session_not_found"),
+  Type.Literal("access_denied"),
+]);
+export type SessionReadErrorCode = Static<typeof SessionReadErrorCodeSchema>;
+
+export const SessionReadErrorSchema = Type.Object({
+  error: Type.String(),
+  code: SessionReadErrorCodeSchema,
+}, { $id: "SessionReadError" });
+export type SessionReadError = Static<typeof SessionReadErrorSchema>;
 
 export const CreateWorkspaceRequestSchema = Type.Object({
   path: Type.String({ minLength: 1, description: "Absolute path of the workspace root." }),

@@ -256,6 +256,17 @@ ptys endpoint https://localhost:8443/admin
 
 Ports are checked 1, 2, 4, 8 and 16 seconds after a session starts, about a second after it prints output, and every 30 seconds otherwise. A port disappears after two checks in a row find it closed, and the list is cleared when the session exits. Every change is published as `session.endpoints`.
 
+## Reading output
+
+Two HTTP routes return a session's output as plain text, without attaching to it:
+
+- `GET /v1/sessions/<id>/history` - the newest lines of the scrollback and screen, as they are displayed now. `lines` sets how many (200 by default, 10000 at most), within 1 MiB of text. Lines older than that cannot be read, even when `--scrollback` keeps more. While a full-screen program such as vim or tmux is active, only its screen is returned; `buffer=normal` reads the history behind it.
+- `GET /v1/sessions/<id>/output?after=<cursor>` - what the session printed after a cursor, up to 256 KiB per response. Without `after` it starts at the oldest output still retained, about the last 1 MiB per session.
+
+Every response carries a `cursor`, and reading from it returns what came next with no gap and no repeat. A cursor that cannot be honoured is refused with a `code`: `expired_cursor` when the output after it is no longer retained, `foreign_cursor` when it belongs to another session or an earlier server run, `invalid_cursor` when it is malformed. `truncated`, `oldestDropped` and `alternateScreen` state the limits that applied, and `exited` is present once the session has ended. An exited session can be read until it is removed.
+
+`output` is the printed stream, not the display: each step of a progress bar is a line of its own, a jump to another position starts a new line, and full-screen programs appear as fragments of their repaints. It also keeps text that was later cleared from the screen, until newer output pushes it out or the session is removed. Terminal output can hold secrets, so both routes need the same access as `ptys attach`. The event token inside a session never grants it.
+
 ## API documentation
 
 The generated [OpenAPI HTTP contract](docs/openapi.yaml) and [AsyncAPI WebSocket contract](docs/asyncapi.yaml) live in `docs/`. Load the OpenAPI file in a Swagger UI; use an AsyncAPI-compatible viewer for the terminal stream.
