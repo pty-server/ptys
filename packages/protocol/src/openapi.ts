@@ -344,10 +344,11 @@ export function createOpenApiDocument({ version }: ApiDocumentOptions): Document
           security: authenticated,
           parameters: [
             { name: "after", in: "query", required: false, schema: { type: "string" }, description: "Cursor from an earlier history or output response for this session. When omitted, reading starts at the oldest retained output." },
+            { name: "maxBytes", in: "query", required: false, schema: { type: "integer", minimum: 0, maximum: SESSION_OUTPUT_LIMITS.maxBytes, default: SESSION_OUTPUT_LIMITS.maxBytes }, description: "Most UTF-8 bytes of text to return, cut at a character boundary. The `cursor` is right after the returned text, so a client that found something in a response can get the cursor at its end by reading again up to there. 0 returns a cursor and no text." },
           ],
           responses: {
             ...responses({ "200": { description: "Printed output", ...json(ref("SessionOutput")) } }, commonErrors),
-            "400": sessionReadError("The cursor is malformed (`invalid_cursor`)"),
+            "400": sessionReadError("The cursor is malformed (`invalid_cursor`) or `maxBytes` is invalid (`invalid_request`)"),
             "403": sessionReadError("A session event token was presented (`access_denied`)"),
             "404": sessionReadError("Session never existed on this server run or was removed (`session_not_found`)"),
             "409": sessionReadError("The cursor belongs to another session, or to a session of an earlier server run (`foreign_cursor`)"),

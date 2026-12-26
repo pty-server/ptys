@@ -1,14 +1,25 @@
-import type { CreateSessionRequest, CreateWorkspaceRequest, DirectoryListing, ExecSessionRequest, ExecSessionResponse, Listener, ListenersResponse, ServerInfo, Session, Workspace } from "@pty-server/protocol";
+import type { CreateSessionRequest, CreateWorkspaceRequest, DirectoryListing, ExecSessionRequest, ExecSessionResponse, Listener, ListenersResponse, ServerInfo, Session, SessionHistory, SessionHistoryBuffer, SessionOutput, Workspace } from "@pty-server/protocol";
 import { describeTarget, sendRequest } from "./http.js";
 import type { ServerTarget } from "./target.js";
 
-function errorDetail(body: string): string | undefined {
+function parseErrorBody(body: string): { detail?: string; code?: string } {
   try {
-    const parsed = JSON.parse(body) as { error?: unknown };
-    return typeof parsed.error === "string" ? parsed.error : undefined;
+    const { error, code } = JSON.parse(body) as { error?: unknown; code?: unknown };
+    return {
+      detail: typeof error === "string" ? error : undefined,
+      code: typeof code === "string" ? code : undefined,
+    };
   } catch {
-    return undefined;
+    return {};
   }
+}
+
+function queryString(parameters: Record<string, string | number | undefined>): string {
+  const query = new URLSearchParams();
+  for (const [name, value] of Object.entries(parameters)) {
+    if (value !== undefined) query.set(name, String(value));
+  }
+  return query.size === 0 ? "" : `?${query}`;
 }
 
 export class HttpStatusError extends Error {
@@ -16,14 +27,22 @@ export class HttpStatusError extends Error {
     readonly status: number,
     readonly statusText: string,
     readonly detail?: string,
+    readonly code?: string,
   ) {
     super(`${status} ${statusText}${detail === undefined ? "" : `: ${detail}`}`);
     this.name = "HttpStatusError";
   }
 }
 
+export class UnauthorizedError extends Error {
+  constructor() {
+    super("unauthorized - set PTYS_TOKEN or --token");
+    this.name = "UnauthorizedError";
+  }
+}
+
 export class ApiClient {
-  constructor(private readonly target: ServerTarget) {}
+  constructor(private readonly target: ServerTarget, private readonly signal?: AbortSignal) {}
 
   async getServerInfo(): Promise<ServerInfo> {
     return this.request<ServerInfo>("/v1/info");
@@ -97,6 +116,14 @@ export class ApiClient {
     return this.request<Session>(`/v1/sessions/${encodeURIComponent(id)}`);
   }
 
+  async readHistory(id: string, { lines, buffer }: { lines?: number; buffer?: SessionHistoryBuffer } = {}): Promise<SessionHistory> {
+    return this.request<SessionHistory>(`/v1/sessions/${encodeURIComponent(id)}/history${queryString({ lines, buffer })}`);
+  }
+
+  async readOutput(id: string, { after, maxBytes }: { after?: string; maxBytes?: number } = {}): Promise<SessionOutput> {
+    return this.request<SessionOutput>(`/v1/sessions/${encodeURIComponent(id)}/output${queryString({ after, maxBytes })}`);
+  }
+
   async renameSession(id: string, name: string): Promise<Session> {
     return this.request<Session>(`/v1/sessions/${encodeURIComponent(id)}`, {
       method: "PATCH",
@@ -143,6 +170,7 @@ export class ApiClient {
         method: options.method,
         headers,
         body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        signal: this.signal,
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -151,9 +179,10 @@ export class ApiClient {
 
     if (response.status < 200 || response.status >= 300) {
       if (response.status === 401) {
-        throw new Error("unauthorized - set PTYS_TOKEN or --token");
+        throw new UnauthorizedError();
       }
-      throw new HttpStatusError(response.status, response.statusText, errorDetail(response.body));
+      const { detail, code } = parseErrorBody(response.body);
+      throw new HttpStatusError(response.status, response.statusText, detail, code);
     }
 
     if (response.status === 204 || response.body.length === 0) {

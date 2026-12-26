@@ -173,7 +173,7 @@ test("cursors resume exactly where the previous read ended", () => {
   output.append(" after");
   const second = output.read(first.cursor, 1024);
   assert.equal(first.text + second.text, "before READY after");
-  assert.deepEqual(output.read(second.cursor, 1024), { text: "", cursor: second.cursor, truncated: false, oldestDropped: false });
+  assert.deepEqual(output.read(second.cursor, 1024), { startCursor: second.cursor, text: "", cursor: second.cursor, truncated: false, oldestDropped: false });
 });
 
 test("cursors that cannot be honoured each fail with their own code", () => {

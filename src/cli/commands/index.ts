@@ -8,10 +8,12 @@ import { KillCommand } from "./kill.js";
 import { ListCommand } from "./list.js";
 import { ListenAddCommand, ListenListCommand, ListenRemoveCommand } from "./listen.js";
 import { OriginAllowCommand, OriginListCommand, OriginRemoveCommand } from "./origin.js";
+import { ReadCommand } from "./read.js";
 import { RenameCommand } from "./rename.js";
 import { RunCommand } from "./run.js";
 import { ServerRestartCommand, ServerRunCommand, ServerStartCommand, ServerStatusCommand, ServerStopCommand } from "./server.js";
 import { StartCommand } from "./start.js";
+import { WaitCommand } from "./wait.js";
 
 export const COMMANDS: { register(program: Command): void }[] = [
   new ServerRunCommand(),
@@ -34,5 +36,7 @@ export const COMMANDS: { register(program: Command): void }[] = [
   new ListenAddCommand(),
   new ListenRemoveCommand(),
   new AttachCommand(),
+  new ReadCommand(),
+  new WaitCommand(),
   new BridgeCommand(),
 ];

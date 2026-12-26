@@ -40,9 +40,14 @@ export function registerHistoryRoutes(router: HttpRouter, { sessionManager }: { 
   registerRoute(router, "GET", "/v1/sessions/:id/output", async (context, { id }) => {
     const session = readableSession(sessionManager, context, id);
     if (session === undefined) return;
+    const maxBytes = parseMaxBytes(context.url.searchParams);
+    if (maxBytes === undefined) {
+      sendReadError(context.response, "invalid_request", `maxBytes must be an integer from 0 to ${SESSION_OUTPUT_LIMITS.maxBytes}`);
+      return;
+    }
     try {
       const after = context.url.searchParams.get("after") ?? undefined;
-      sendJson(context.response, 200, await session.readOutput({ after, maxBytes: SESSION_OUTPUT_LIMITS.maxBytes }));
+      sendJson(context.response, 200, await session.readOutput({ after, maxBytes }));
     } catch (error) {
       if (!(error instanceof CursorError)) throw error;
       sendReadError(context.response, error.code, error.message);
@@ -72,6 +77,12 @@ function parseHistoryQuery(parameters: URLSearchParams): HistoryQuery | undefine
   if (!/^[1-9]\d*$/.test(lines) || Number(lines) > SESSION_HISTORY_LIMITS.maxLines) return undefined;
   if (!Value.Check(SessionHistoryBufferSchema, buffer)) return undefined;
   return { lines: Number(lines), buffer };
+}
+
+function parseMaxBytes(parameters: URLSearchParams): number | undefined {
+  const maxBytes = parameters.get("maxBytes") ?? String(SESSION_OUTPUT_LIMITS.maxBytes);
+  if (!/^(0|[1-9]\d*)$/.test(maxBytes) || Number(maxBytes) > SESSION_OUTPUT_LIMITS.maxBytes) return undefined;
+  return Number(maxBytes);
 }
 
 function sendReadError(response: ServerResponse, code: SessionReadErrorCode, error: string): void {

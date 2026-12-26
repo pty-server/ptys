@@ -81,6 +81,8 @@ ptys server stop
 | `ptys config listen list` | List the addresses a running server is bound to. Control socket only: `--instance`, `--json` |
 | `ptys config listen add/remove <addr>` | Bind or unbind a TCP address on a running server. Control socket only: `--instance`, `--json` |
 | `ptys attach <id>` | Attach by ID, ID prefix, or name. `--instance`, `--server`, `--read-only`, `--lossy`, `--token` |
+| `ptys read <id>` | Print a session's output as plain text without attaching. `--lines`, `--buffer`, `--after`, `--instance`, `--server`, `--token`, `--json`; see [Reading output](#reading-output) |
+| `ptys wait <id>` | Wait until a session prints a text, exits, serves an endpoint or stays quiet. One of `--text`, `--exit`, `--endpoint`, `--quiet`, plus `--after`, `--timeout`, `--instance`, `--server`, `--token`, `--json`; see [Waiting for a session](#waiting-for-a-session) |
 | `ptys bridge` | Pipe stdin and stdout to a local server's control socket, byte for byte. A transport for clients such as choux, not an interactive command; see [Bridge](#bridge). Control socket only: `--instance` |
 
 Over the control socket, a session starts in the directory `ptys start` or `ptys run` is run from, and a relative `--cwd` resolves against it. Over `--server`, a session starts at its workspace root, and a relative `--cwd` resolves against that root.
@@ -258,14 +260,56 @@ Ports are checked 1, 2, 4, 8 and 16 seconds after a session starts, about a seco
 
 ## Reading output
 
-Two HTTP routes return a session's output as plain text, without attaching to it:
+`ptys read` prints a session's output as plain text, without attaching to it:
+
+```sh
+ptys read web --lines 50                     # the newest lines, as displayed now
+ptys read web --buffer normal                # the history behind a full-screen program
+ptys read web --after "$cursor" > new.txt    # what was printed after a cursor
+cursor=$(ptys read web --json | jq -r .cursor)
+```
+
+Only the text goes to stdout, with every control character except newlines removed. The cursor to continue from goes to stderr as `ptys: cursor <cursor>`, next to a notice when a full-screen program is active or lines were left out. `--json` prints one object with the text (`lines`, or `text` with `--after`), the `cursor` and the limits that applied. One `--after` read returns about 1 MiB at most; when it fails part of the way, it still prints the text read so far, and the exit code tells why it stopped.
+
+`ptys read` and `ptys wait` need a server at protocol 1.5 or newer. They use two HTTP routes:
 
 - `GET /v1/sessions/<id>/history` - the newest lines of the scrollback and screen, as they are displayed now. `lines` sets how many (200 by default, 10000 at most), within 1 MiB of text. Lines older than that cannot be read, even when `--scrollback` keeps more. While a full-screen program such as vim or tmux is active, only its screen is returned; `buffer=normal` reads the history behind it.
-- `GET /v1/sessions/<id>/output?after=<cursor>` - what the session printed after a cursor, up to 256 KiB per response. Without `after` it starts at the oldest output still retained, about the last 1 MiB per session.
+- `GET /v1/sessions/<id>/output?after=<cursor>` - what the session printed after a cursor, up to 256 KiB per response or `maxBytes` when that is less. Without `after` it starts at the oldest output still retained, about the last 1 MiB per session.
 
-Every response carries a `cursor`, and reading from it returns what came next with no gap and no repeat. A cursor that cannot be honoured is refused with a `code`: `expired_cursor` when the output after it is no longer retained, `foreign_cursor` when it belongs to another session or an earlier server run, `invalid_cursor` when it is malformed. `truncated`, `oldestDropped` and `alternateScreen` state the limits that applied, and `exited` is present once the session has ended. An exited session can be read until it is removed.
+Every response carries a `cursor`, and reading from it returns what came next with no gap and no repeat. An `output` response also carries `startCursor`, the position right before its text. A cursor that cannot be honoured is refused with a `code`: `expired_cursor` when the output after it is no longer retained, `foreign_cursor` when it belongs to another session or an earlier server run, `invalid_cursor` when it is malformed. `truncated`, `oldestDropped` and `alternateScreen` state the limits that applied, and `exited` is present once the session has ended. An exited session can be read until it is removed.
 
 `output` is the printed stream, not the display: each step of a progress bar is a line of its own, a jump to another position starts a new line, and full-screen programs appear as fragments of their repaints. It also keeps text that was later cleared from the screen, until newer output pushes it out or the session is removed. Terminal output can hold secrets, so both routes need the same access as `ptys attach`. The event token inside a session never grants it.
+
+### Waiting for a session
+
+`ptys wait` blocks until one condition is met, or until `--timeout` seconds have passed: 30 by default, 60 with `--endpoint`, 86400 at most, and never without a limit.
+
+```sh
+ptys start --name web npm run dev && ptys wait web --text ready
+cursor=$(ptys wait web --text "build started")
+ptys wait web --after "$cursor" --text "build finished" --timeout 600
+```
+
+- `--text <text>` - the session printed this literal text, matched against the printed stream described above, so tabs are spaces and a line wrapped by the terminal is one line. **Without `--after` it covers everything still retained**, about the last 1 MiB, so text printed before the wait began counts. With `--after` it covers only what was printed after that cursor. When a session prints faster than the wait can read, dropped output is skipped and the search goes on; if the text is not in the rest either, the result is `history_unavailable`, not a timeout or an exit.
+- `--exit` - the session exited, with any status. `--json` reports the status in `exited`.
+- `--endpoint` - a process of the session listens on a TCP port (seen on Linux only), or an application reported a URL with `ptys endpoint`. A URL that was only printed does not count, because nothing shows that it is being served; use `--text` for that. This follows the port checks described under [Endpoints](#endpoints): a port can be noticed up to 30 seconds late in a silent session, and one that was closed can still count for about a minute.
+- `--quiet <seconds>` - nothing was printed for that long since the wait began. This says nothing about whether the session's work is complete: a build can be silent for minutes, and a finished server can keep logging.
+
+The only thing printed to stdout is the cursor to continue from, and messages go to stderr. After a text match the cursor is right behind the match, so a following `ptys read --after` or `ptys wait --after` misses nothing; in the rare case that this position could not be read, no cursor is printed. After a timeout inside a half-printed match it is before that half. With `--exit`, `--endpoint` and `--quiet`, the cursor is the end of the output, and `--after` only checks that a cursor is still valid for this session.
+
+`--json` prints one object instead, with `outcome`, `message` and, where they apply, `condition`, `sessionId`, `cursor`, `exited`, `endpoints` and `reason`. `ptys read` uses the same exit codes and failure object:
+
+| Exit code | `outcome` | Meaning |
+| --- | --- | --- |
+| 0 | `met` | The condition was met, or the text was read |
+| 1 | `error` | Any other failure: no server, no such session, a lost connection |
+| 2 | `usage` | Invalid usage, including a malformed cursor |
+| 3 | `timeout` | The timeout passed first |
+| 4 | `exited` | The session exited before the condition was met |
+| 5 | `access_denied` | The token is missing, wrong, or a session's event token |
+| 6 | `history_unavailable` | The output cannot be read. `reason` is `unsupported_server`, `expired_cursor`, `foreign_cursor` or `session_removed` |
+
+A session that is removed during a wait has ended: that meets `--exit`, without a status, and ends `--endpoint` and `--quiet` with 4. `--text` ends with 6, because output printed last can no longer be searched.
 
 ## API documentation
 

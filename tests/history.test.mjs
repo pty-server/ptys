@@ -192,9 +192,32 @@ test("cursors from another session, another server run or a dropped range are to
   await assertRefused(server.tcp, outputPath(id, cursor), 410, "expired_cursor");
   const retained = await collectOutput(server.tcp, id, undefined, (_, read) => !read.truncated);
   assert.equal(retained.oldestDropped, true);
+  assert.notEqual((await readOutput(server.tcp, id)).startCursor, `${id}.0`);
   assert.ok(retained.text.length <= SESSION_OUTPUT_LIMITS.retainedBytes);
   assert.ok(retained.text.length >= SESSION_OUTPUT_LIMITS.retainedBytes * 0.9);
   assert.ok(retained.text.endsWith("x\nEND"));
+});
+
+test("maxBytes ends a read at a chosen byte, never inside a character, and 0 returns only a cursor", async (t) => {
+  const server = await startServer(t);
+  const id = await createSession(server.tcp, ["printf", "ab\\303\\251cd"]);
+  const whole = await collectOutput(server.tcp, id, undefined, (_, read) => read.exited !== undefined);
+  assert.equal(whole.text, "ab\u00e9cd");
+  const read = async (query) => (await call(server.tcp, `${outputPath(id)}?${new URLSearchParams(query)}`)).body;
+
+  const start = await read({ maxBytes: 0 });
+  assert.deepEqual([start.text, start.truncated, start.startCursor], ["", true, start.cursor]);
+  for (const [maxBytes, text] of [[2, "ab"], [3, "ab"], [4, "ab\u00e9"], [6, "ab\u00e9cd"]]) {
+    const part = await read({ after: start.cursor, maxBytes });
+    assert.equal(part.text, text);
+    assert.equal(part.startCursor, start.cursor);
+    assert.equal(part.truncated, text !== whole.text);
+    assert.equal(text + (await read({ after: part.cursor })).text, whole.text);
+  }
+  assert.deepEqual([(await read({ after: whole.cursor, maxBytes: 0 })).text, (await read({ after: whole.cursor, maxBytes: 0 })).truncated], ["", false]);
+  for (const maxBytes of ["-1", "1.5", "ten", "", SESSION_OUTPUT_LIMITS.maxBytes + 1]) {
+    await assertRefused(server.tcp, `${outputPath(id)}?${new URLSearchParams({ maxBytes })}`, 400, "invalid_request");
+  }
 });
 
 test("an exited session stays readable until it is removed", async (t) => {

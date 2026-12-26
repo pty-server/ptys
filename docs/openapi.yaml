@@ -450,6 +450,7 @@ components:
         - sessionId
         - cursor
         - alternateScreen
+        - startCursor
         - text
         - truncated
         - oldestDropped
@@ -458,6 +459,9 @@ components:
         cursor: *a12
         alternateScreen: *a13
         exited: *a14
+        startCursor:
+          description: "Position right before `text`: the `after` that was passed, or the start of the oldest retained output."
+          type: string
         text:
           description: Printed text, oldest first, with `\n` as the only control character.
           type: string
@@ -1350,6 +1354,15 @@ paths:
           schema:
             type: string
           description: Cursor from an earlier history or output response for this session. When omitted, reading starts at the oldest retained output.
+        - name: maxBytes
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 262144
+            default: 262144
+          description: Most UTF-8 bytes of text to return, cut at a character boundary. The `cursor` is right after the returned text, so a client that found something in a response can get the cursor at its end by reading again up to there. 0 returns a cursor and no text.
       responses:
         "200":
           description: Printed output
@@ -1358,7 +1371,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/SessionOutput"
         "400":
-          description: The cursor is malformed (`invalid_cursor`)
+          description: The cursor is malformed (`invalid_cursor`) or `maxBytes` is invalid (`invalid_request`)
           content:
             application/json:
               schema:

@@ -22,6 +22,7 @@ export class CursorError extends Error {
 }
 
 export interface PrintedText {
+  startCursor: string;
   text: string;
   cursor: string;
   truncated: boolean;
@@ -52,8 +53,10 @@ export class PrintedOutput {
   }
 
   read(after: string | undefined, maxBytes: number): PrintedText {
-    const { text, end } = this.log.read(after === undefined ? this.log.start : this.resolve(after), maxBytes);
+    const start = after === undefined ? this.log.start : this.resolve(after);
+    const { text, end } = this.log.read(start, maxBytes);
     return {
+      startCursor: this.cursorAt(start),
       text,
       cursor: this.cursorAt(end),
       truncated: end < this.log.end,

@@ -1,6 +1,7 @@
 import type { Session } from "@pty-server/protocol";
 import { ClientCommand, type ClientOptions } from "../client-command.js";
 import { JSON_OPTION, type CommandContext, type OptionSpec } from "../command.js";
+import { stripControlCharacters } from "../terminal-text.js";
 
 export interface ListCommandOptions extends ClientOptions {
   json?: boolean;
@@ -11,10 +12,6 @@ function status(session: Session): string {
     return "running";
   }
   return `exited ${session.exited.code}${session.exited.signal ? ` (${session.exited.signal})` : ""}`;
-}
-
-function stripControlCharacters(value: string): string {
-  return value.replace(/[\u0000-\u001F\u007F-\u009F]/g, "");
 }
 
 function endpoints(session: Session): string {

@@ -140,6 +140,9 @@ export type SessionHistory = Static<typeof SessionHistorySchema>;
 
 export const SessionOutputSchema = Type.Object({
   ...SessionReadProperties,
+  startCursor: Type.String({
+    description: "Position right before `text`: the `after` that was passed, or the start of the oldest retained output.",
+  }),
   text: Type.String({ description: "Printed text, oldest first, with `\\n` as the only control character." }),
   truncated: Type.Boolean({
     description: "True when more output is already retained after `cursor`. While false on a session with `exited`, nothing more will follow.",

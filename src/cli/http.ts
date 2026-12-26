@@ -12,6 +12,7 @@ export interface HttpRequestInit {
   method?: string;
   headers?: Record<string, string>;
   body?: string;
+  signal?: AbortSignal;
 }
 
 export function sendRequest(target: ServerTarget, path: string, init: HttpRequestInit = {}): Promise<HttpResponse> {
@@ -30,12 +31,14 @@ export function sendRequest(target: ServerTarget, path: string, init: HttpReques
       path: `${url.pathname}${url.search}`,
       method: init.method ?? "GET",
       headers,
+      signal: init.signal,
     }
     : {
       socketPath: target.socketPath,
       headers: { ...headers, host: url.host },
       path: `${url.pathname}${url.search}`,
       method: init.method ?? "GET",
+      signal: init.signal,
     };
 
   return new Promise<HttpResponse>((resolve, reject) => {

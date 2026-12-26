@@ -3,6 +3,8 @@ import { DEFAULT_INSTANCE } from "../paths.js";
 import type { ApiClient } from "./api-client.js";
 import type { ServerTarget } from "./target.js";
 
+export class UnsupportedServerError extends Error {}
+
 export async function requireFeature(client: ApiClient, target: ServerTarget, feature: ProtocolFeature): Promise<void> {
   const level = serverProtocolLevel(await client.getServerInfo());
   const support = featureSupport(level, feature);
@@ -11,7 +13,7 @@ export async function requireFeature(client: ApiClient, target: ServerTarget, fe
   const problem = support === "incompatible"
     ? `server speaks protocol ${server}, this CLI speaks ${PROTOCOL_VERSION}.${PROTOCOL_MINOR}`
     : `server protocol ${server} does not support ${feature}`;
-  throw new Error(`ptys: ${problem}; ${upgradeHint(target, level.major)}`);
+  throw new UnsupportedServerError(`ptys: ${problem}; ${upgradeHint(target, level.major)}`);
 }
 
 function upgradeHint(target: ServerTarget, serverMajor: number): string {

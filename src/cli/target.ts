@@ -18,6 +18,8 @@ export interface TargetOptions {
   insecure?: boolean;
 }
 
+export class MissingServerError extends Error {}
+
 export function resolveTarget(options: TargetOptions): ServerTarget {
   if (options.server !== undefined && options.instance !== undefined) {
     throw new Error("ptys: --instance names a local server and --server names an address; pass only one");
@@ -37,7 +39,7 @@ export function resolveTarget(options: TargetOptions): ServerTarget {
   const instance = resolveInstance(options.instance);
   const lookup = findControlSocket(instance);
   if (!lookup.found) {
-    throw new Error(
+    throw new MissingServerError(
       `ptys: ${describeMissingServer(instance)}, or pass --server for a remote one` +
       (lookup.rejected.length === 0 ? "" : `\nptys: ignored ${describeRejectedSockets(lookup.rejected)}`),
     );
